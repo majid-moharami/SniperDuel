@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "es5",
+    "lib": ["es5", "es2015.core", "es2015.collection"],
+    "outFile": "./build/index.js",
+    "typeRoots": ["./node_modules"],
+    "types": ["nakama-runtime"],
+    "strict": true,
+    "noImplicitReturns": true,
+    "noUnusedLocals": true,
+    "removeComments": false,
+    "skipLibCheck": true,
+    "downlevelIteration": false
+  },
+  "files": [
+    "./src/protocol.ts",
+    "./src/config.ts",
+    "./src/arena.ts",
+    "./src/meta.ts",
+    "./src/bot.ts",
+    "./src/match.ts",
+    "./src/main.ts"
+  ]
+}

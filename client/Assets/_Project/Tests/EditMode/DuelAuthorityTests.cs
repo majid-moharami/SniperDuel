@@ -1,0 +1,252 @@
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using SniperDuel.Protocol;
+using SniperDuel.Rules;
+
+namespace SniperDuel.Tests
+{
+    public class DuelAuthorityTests
+    {
+        sealed class Outbox : DuelAuthority.IOutbox
+        {
+            public readonly List<(long op, object payload, string to, string except)> Sent = new List<(long, object, string, string)>();
+            public void Send(long opCode, object payload, string to = null, string except = null) => Sent.Add((opCode, payload, to, except));
+            public IEnumerable<T> Of<T>(long op) => Sent.Where(s => s.op == op).Select(s => (T)s.payload);
+            public void Clear() => Sent.Clear();
+        }
+
+        Outbox outbox;
+        DuelAuthority auth;
+        DuelConfig cfg;
+
+        [SetUp]
+        public void SetUp()
+        {
+            cfg = DuelConfig.Default;
+            outbox = new Outbox();
+            auth = new DuelAuthority(cfg, outbox, 42);
+            auth.AddPlayer(new PlayerState { UserId = "a", DisplayName = "A" }, new DuelAuthority.Loadout { WeaponId = "rifle_scout" });
+            auth.AddPlayer(new PlayerState { UserId = "b", DisplayName = "B" }, new DuelAuthority.Loadout { WeaponId = "rifle_scout" });
+        }
+
+        void Run(float seconds) { for (float t = 0; t < seconds; t += 0.05f) auth.Tick(0.05f); }
+
+        void ToAiming()
+        {
+            Run(cfg.RoundPrepSeconds + 0.1f);
+            Assert.AreEqual(MatchStates.HidingPhase, auth.State);
+            Run(cfg.HidingSeconds + 0.1f);
+            Assert.AreEqual(MatchStates.AimingShootingPhase, auth.State);
+        }
+
+        string Shot(ShotFiredMsg m) => Wire.ToJson(m);
+
+        ShotFiredMsg BodyShotAt(PlayerState target, string type = HitTypes.Body) => new ShotFiredMsg
+        {
+            HitType = type,
+            TargetId = target.UserId,
+            WorldHit = new[] { target.X, 1.2f, target.Side == 0 ? -cfg.SideZ : cfg.SideZ },
+        };
+
+        [Test]
+        public void JoinSendsFullSyncAndStartsPrep()
+        {
+            var syncs = outbox.Of<StateSyncMsg>(OpCodes.StateSync).ToList();
+            Assert.IsTrue(syncs.Count(s => s.Full) == 2, "each player gets a full sync");
+            Assert.AreEqual(MatchStates.RoundPrep, auth.State);
+            Assert.IsNotNull(syncs.First(s => s.Full).Walls);
+        }
+
+        [Test]
+        public void PhasesFlowPrepHideAim()
+        {
+            ToAiming();
+            Assert.IsNotNull(auth.ShooterId);
+            Assert.AreNotEqual(auth.ShooterId, auth.DefenderId);
+            Assert.AreEqual(cfg.ShotsPerTurn, auth.ShotsLeft);
+        }
+
+        [Test]
+        public void BodyHitDealsServerDamageAndTurnContinues()
+        {
+            ToAiming();
+            var defender = auth.GetPlayer(auth.DefenderId);
+            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(BodyShotAt(defender)));
+            var result = outbox.Of<ShotResultMsg>(OpCodes.ShotResult).Last();
+            Assert.IsTrue(result.Valid);
+            Assert.AreEqual(WeaponCatalog.Get("rifle_scout").Damage, result.DamageDealt);
+            Assert.AreEqual(cfg.MaxHp - result.DamageDealt, defender.Hp);
+            Assert.AreEqual(MatchStates.ResolveShot, auth.State);
+            Run(cfg.ResolveMinSeconds + 0.1f);
+            Assert.AreEqual(MatchStates.AimingShootingPhase, auth.State);
+            Assert.AreEqual(cfg.ShotsPerTurn - 1, auth.ShotsLeft);
+        }
+
+        [Test]
+        public void HeadshotAppliesMultiplier()
+        {
+            ToAiming();
+            var defender = auth.GetPlayer(auth.DefenderId);
+            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(BodyShotAt(defender, HitTypes.Head)));
+            var w = WeaponCatalog.Get("rifle_scout");
+            Assert.AreEqual((int)System.Math.Round(w.Damage * w.HeadshotMultiplier), outbox.Of<ShotResultMsg>(OpCodes.ShotResult).Last().DamageDealt);
+        }
+
+        [Test]
+        public void LastShotSwapsRoles()
+        {
+            ToAiming();
+            string shooter = auth.ShooterId;
+            for (int i = 0; i < cfg.ShotsPerTurn; i++)
+            {
+                auth.Handle(shooter, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Miss }));
+                Run(cfg.ResolveMinSeconds + 0.1f);
+            }
+            Assert.AreEqual(MatchStates.HidingPhase, auth.State);
+            Assert.AreEqual(shooter, auth.DefenderId);
+            Assert.AreEqual(2, auth.Round);
+        }
+
+        [Test]
+        public void DefenderCannotShootAndCannotDoubleFire()
+        {
+            ToAiming();
+            auth.Handle(auth.DefenderId, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Miss }));
+            Assert.AreEqual("not_shooter", outbox.Of<ShotResultMsg>(OpCodes.ShotResult).Last().Reason);
+            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Miss }));
+            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Miss }));
+            Assert.AreEqual("wrong_phase", outbox.Of<ShotResultMsg>(OpCodes.ShotResult).Last().Reason);
+        }
+
+        [Test]
+        public void ImplausibleHitIsDowngradedToMiss()
+        {
+            ToAiming();
+            var defender = auth.GetPlayer(auth.DefenderId);
+            var shot = BodyShotAt(defender);
+            shot.WorldHit = new[] { defender.X + 8f, 1.2f, 0f };
+            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(shot));
+            var r = outbox.Of<ShotResultMsg>(OpCodes.ShotResult).Last();
+            Assert.AreEqual(HitTypes.Miss, r.HitType);
+            Assert.AreEqual(cfg.MaxHp, defender.Hp);
+        }
+
+        [Test]
+        public void WallHitUsesServerRadiusNotClient()
+        {
+            ToAiming();
+            var defender = auth.GetPlayer(auth.DefenderId);
+            string wallId = defender.Side == 0 ? "w0_tall_l" : "w1_tall_l";
+            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Wall, WallId = wallId, LocalHit = new[] { 1.2f, 1.0f } }));
+            var impact = outbox.Of<WallImpactMsg>(OpCodes.WallImpact).Single();
+            Assert.AreEqual(wallId, impact.WallId);
+            Assert.AreEqual(WeaponCatalog.Get("rifle_scout").HoleRadius, impact.Radius, 0.001f);
+            Assert.AreEqual(0, impact.ImpactIndex);
+            Assert.AreNotEqual(0, impact.Seed);
+        }
+
+        [Test]
+        public void BarrelExplodesOnlyOnce()
+        {
+            ToAiming();
+            // Shooting an already exploded barrel is a miss and does not re-trigger it.
+            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Barrel, BarrelId = "b0_0" }));
+            Assert.AreEqual(1, outbox.Of<BarrelExplodeMsg>(OpCodes.BarrelExplode).Count());
+            Run(cfg.ResolveMinSeconds + 0.2f);
+            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Barrel, BarrelId = "b0_0" }));
+            Assert.AreEqual(HitTypes.Miss, outbox.Of<ShotResultMsg>(OpCodes.ShotResult).Last().HitType);
+            Assert.AreEqual(1, outbox.Of<BarrelExplodeMsg>(OpCodes.BarrelExplode).Count());
+        }
+
+        [Test]
+        public void BarrelBlastCarvesNearbyWalls()
+        {
+            ToAiming();
+            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Barrel, BarrelId = "b0_0" }));
+            var blast = outbox.Of<BarrelExplodeMsg>(OpCodes.BarrelExplode).Single();
+            Assert.Greater(blast.AffectedWalls.Count, 0);
+            Assert.AreEqual(blast.AffectedWalls.Count, auth.ImpactHistory.Count);
+        }
+
+        [Test]
+        public void AimTimeoutSwapsRoles()
+        {
+            ToAiming();
+            string shooter = auth.ShooterId;
+            Run(cfg.AimingSeconds + 0.2f);
+            Assert.AreEqual(1, outbox.Of<TurnTimeoutMsg>(OpCodes.TurnTimeout).Count());
+            Assert.AreEqual(shooter, auth.DefenderId);
+        }
+
+        [Test]
+        public void KnockoutEndsMatch()
+        {
+            ToAiming();
+            var defender = auth.GetPlayer(auth.DefenderId);
+            string shooter = auth.ShooterId;
+            int guard = 20;
+            while (auth.State != MatchStates.MatchEnd && guard-- > 0)
+            {
+                if (auth.State == MatchStates.AimingShootingPhase && auth.ShooterId == shooter)
+                    auth.Handle(shooter, OpCodes.ShotFired, Shot(BodyShotAt(defender, HitTypes.Head)));
+                Run(1f);
+            }
+            Assert.AreEqual(MatchStates.MatchEnd, auth.State);
+            var over = outbox.Of<MatchOverMsg>(OpCodes.MatchOver).Single();
+            Assert.AreEqual(shooter, over.WinnerId);
+            Assert.AreEqual("KO", over.Reason);
+            Assert.IsTrue(over.Rewards.ContainsKey("a") && over.Rewards.ContainsKey("b"));
+        }
+
+        [Test]
+        public void ResolveWaitsForChunkSettleUpToCap()
+        {
+            ToAiming();
+            string authority = auth.ChunkAuthorityId;
+            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Miss }));
+            auth.Handle(authority, OpCodes.ChunkTransform, Wire.ToJson(new ChunkTransformMsg { ChunkId = "w0_tall_l_0_0", WallId = "w0_tall_l", Pos = new[] { 0f, 1f, -13f }, Rot = new[] { 0f, 0f, 0f, 1f } }));
+            Run(cfg.ResolveMinSeconds + 0.5f);
+            Assert.AreEqual(MatchStates.ResolveShot, auth.State, "still waiting for the chunk");
+            Run(cfg.ChunkSettleMaxSeconds);
+            Assert.AreEqual(MatchStates.AimingShootingPhase, auth.State);
+            Assert.AreEqual(1, outbox.Of<ChunkTransformMsg>(OpCodes.ChunkSettled).Count(), "server force-settles at the last pose");
+        }
+
+        [Test]
+        public void ChunkSettledIsClampedIntoArena()
+        {
+            ToAiming();
+            auth.Handle(auth.ChunkAuthorityId, OpCodes.ChunkSettled, Wire.ToJson(new ChunkTransformMsg { ChunkId = "c", WallId = "w0_tall_l", Pos = new[] { 99f, 50f, -13f }, Rot = new[] { 0f, 0f, 0f, 1f } }));
+            var settled = outbox.Of<ChunkTransformMsg>(OpCodes.ChunkSettled).Single();
+            Assert.LessOrEqual(settled.Pos[0], 12f);
+            Assert.LessOrEqual(settled.Pos[1], 2.3f + 0.5f);
+        }
+
+        [Test]
+        public void BlindHidingDoesNotLeakDefenderMoves()
+        {
+            Run(cfg.RoundPrepSeconds + 0.1f);
+            outbox.Clear();
+            auth.Handle(auth.DefenderId, OpCodes.PlayerMove, Wire.ToJson(new PlayerMoveMsg { X = 3f, Stance = Stances.Crouching }));
+            Assert.AreEqual(0, outbox.Of<PlayerMoveMsg>(OpCodes.PlayerMove).Count());
+            Run(cfg.HidingSeconds + 0.1f);
+            var reveal = outbox.Sent.Single(s => s.op == OpCodes.PlayerMove);
+            Assert.AreEqual(auth.ShooterId, reveal.to);
+            Assert.AreEqual(3f, ((PlayerMoveMsg)reveal.payload).X, 0.001f);
+        }
+
+        [Test]
+        public void WireFormatIsCamelCase()
+        {
+            string json = Wire.ToJson(new WallImpactMsg { WallId = "w", LocalX = 1.5f, ImpactIndex = 3 });
+            StringAssert.Contains("\"wallId\":\"w\"", json);
+            StringAssert.Contains("\"localX\":1.5", json);
+            StringAssert.Contains("\"impactIndex\":3", json);
+            var back = Wire.FromJson<WallImpactMsg>("{\"wallId\":\"x\",\"localY\":0.25,\"seed\":7}");
+            Assert.AreEqual("x", back.WallId);
+            Assert.AreEqual(0.25f, back.LocalY, 1e-5f);
+            Assert.AreEqual(7, back.Seed);
+        }
+    }
+}

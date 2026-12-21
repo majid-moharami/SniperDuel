@@ -1,0 +1,16 @@
+{
+  "name": "sniperduel-nakama",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Authoritative Nakama runtime module for Sniper Duel (TypeScript -> single JS bundle).",
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc && node test/simulate.js"
+  },
+  "devDependencies": {
+    "nakama-runtime": "github:heroiclabs/nakama-common#v1.50.0",
+    "typescript": "^5.6.3"
+  }
+}

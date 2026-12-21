@@ -1,0 +1,17 @@
+# Nakama config for LOCAL DEVELOPMENT ONLY. Change every key/password before deploying anywhere public.
+name: sniperduel-local
+logger:
+  level: INFO
+session:
+  token_expiry_sec: 7200
+  refresh_token_expiry_sec: 2592000
+socket:
+  server_key: defaultkey
+runtime:
+  js_entrypoint: index.js
+matchmaker:
+  interval_sec: 1
+  max_intervals: 3
+console:
+  username: admin
+  password: password

@@ -1,0 +1,44 @@
+# Unity (client/)
+client/[Ll]ibrary/
+client/[Tt]emp/
+client/[Oo]bj/
+client/[Bb]uild/
+client/[Bb]uilds/
+client/[Ll]ogs/
+client/[Uu]ser[Ss]ettings/
+client/[Mm]emoryCaptures/
+client/[Rr]ecordings/
+client/Assets/Plugins/Editor/JetBrains*
+client/.vs/
+client/.idea/
+client/*.csproj
+client/*.sln
+client/*.slnx
+client/*.sln.DotSettings.user
+client/*.unityproj
+client/*.pidb
+client/*.booproj
+client/*.svd
+client/*.pdb
+client/*.mdb
+client/*.opendb
+client/*.VC.db
+client/*.apk
+client/*.aab
+client/*.unitypackage
+client/crashlytics-build.properties
+client/Assets/StreamingAssets/aa*
+client/Assets/_Project/Tests/TestResults*.xml
+
+# Nakama server (server/)
+server/node_modules/
+server/build/
+server/*.log
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vs/
+.idea/
+.vscode/
+*.swp
