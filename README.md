@@ -32,7 +32,7 @@ The art pack is not in this public repository. A fresh clone needs it copied in:
 Controls: drag to move (hiding) or aim (shooting), **CROUCH**, **ZOOM**, **FIRE**. Editor keys: A/D or arrows, C crouch, Z zoom, Space fire, 1 and 2 gadgets.
 
 ### 2. Android build
-Menu **Sniper Duel → Build Android APK** writes `client/Builds/Android/SniperDuel.apk` (64-bit ARM phones, Android 8 or newer, signed with the debug key). The development variant crashes at start on x86 emulators, because their ARM translation lacks an instruction Unity's profiler uses.
+Menu **Sniper Duel → Build Android APK** writes `client/Builds/Android/SniperDuel.apk` (64-bit ARM phones, Android 8 or newer, signed with the debug key). Test on a real phone: x86 emulators crash at start, because their ARM translation lacks the SEVL instruction that Unity uses.
 
 ### 3. Play online (parked)
 0. Tick `onlineEnabled` in `Assets/_Project/Resources/NakamaSettings`.
