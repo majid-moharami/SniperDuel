@@ -1,0 +1,104 @@
+{
+ "heroes": [
+  {
+   "name": "Rook",
+   "set": "Male",
+   "look": "Rugged all-rounder in a red bomber jacket and shorts"
+  },
+  {
+   "name": "Ace",
+   "set": "Male",
+   "look": "Clean-cut pilot with officer cap and red scarf"
+  },
+  {
+   "name": "Axel",
+   "set": "Male",
+   "look": "Young street tech with orange beanie, gas mask at the collar"
+  },
+  {
+   "name": "Bishop",
+   "set": "Male",
+   "look": "Goateed king of the rooftops, crown and purple jacket"
+  },
+  {
+   "name": "Cove",
+   "set": "Male",
+   "look": "Islander with teal hair, headband and sleeveless plate vest"
+  },
+  {
+   "name": "Flint",
+   "set": "Male",
+   "look": "Bearded veteran in camo with cap and radio headset"
+  },
+  {
+   "name": "Frost",
+   "set": "Male",
+   "look": "Red-bearded northerner in blue and white, ski goggles"
+  },
+  {
+   "name": "Marshal",
+   "set": "Male",
+   "look": "Silver-haired sheriff with moustache, ranger hat, red scarf"
+  },
+  {
+   "name": "Onyx",
+   "set": "Male",
+   "look": "Cat-ear helmet, sand scarf and dark tactical vest"
+  },
+  {
+   "name": "Rivet",
+   "set": "Male",
+   "look": "Friendly builder with hard hat and lamp"
+  },
+  {
+   "name": "Volt",
+   "set": "Male",
+   "look": "Punk with red mohawk and yellow jacket"
+  },
+  {
+   "name": "Reef",
+   "set": "Female",
+   "look": "Dark ponytail, teal goggles and cropped teal jacket"
+  },
+  {
+   "name": "Nova",
+   "set": "Female",
+   "look": "Violet bob, black cropped jacket"
+  },
+  {
+   "name": "Blaze",
+   "set": "Female",
+   "look": "Auburn hair under a combat helmet, headset, red jacket"
+  },
+  {
+   "name": "Echo",
+   "set": "Female",
+   "look": "Long dark hair with pink streaks, red headband, pink jacket"
+  },
+  {
+   "name": "Fern",
+   "set": "Female",
+   "look": "Short natural curls, green headband, forest camo"
+  },
+  {
+   "name": "Kestrel",
+   "set": "Female",
+   "look": "Blue bob with fringe, pink goggles, white hood"
+  },
+  {
+   "name": "Lotus",
+   "set": "Female",
+   "look": "Straight black hair with fringe, black and red jacket"
+  },
+  {
+   "name": "Mint",
+   "set": "Female",
+   "look": "Green side braid, freckles, red scarf"
+  },
+  {
+   "name": "Sol",
+   "set": "Female",
+   "look": "Copper layered hair, turquoise goggles, sunset jacket"
+  }
+ ]
+}

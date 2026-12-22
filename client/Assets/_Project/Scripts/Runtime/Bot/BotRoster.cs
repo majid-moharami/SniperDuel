@@ -1,0 +1,66 @@
+using System.Linq;
+using SniperDuel.App;
+using SniperDuel.Meta;
+using SniperDuel.Protocol;
+using SniperDuel.Rules;
+using UnityEngine;
+
+namespace SniperDuel.Bot
+{
+    /// <summary>
+    /// Picks the next bot opponent. Skill follows the player's results: up after a win, down after a loss, so duels
+    /// stay close for beginners and for experts.
+    /// </summary>
+    public static class BotRoster
+    {
+        const string SkillKey = "sd.bot.skill", LastKey = "sd.bot.last";
+        public const float StartSkill = 0.1f;
+
+        static readonly string[] Names =
+        {
+            "Dusty", "Magpie", "Comet", "Biscuit", "Tango", "Pepper", "Rocket", "Mango", "Shadow", "Clover", "Nimbus", "Pickle",
+            "Falcon", "Juno", "Sparrow", "Bandit", "Mochi", "Ziggy", "Cobalt", "Hazel", "Turbo", "Willow", "Domino", "Saffron",
+        };
+
+        public static float Skill
+        {
+            get => PlayerPrefs.GetFloat(SkillKey, StartSkill);
+            set => PlayerPrefs.SetFloat(SkillKey, Mathf.Clamp01(value));
+        }
+
+        public static float NextSkill(float skill, bool won) => Mathf.Clamp(skill + (won ? 0.08f : -0.07f), 0.03f, 1f);
+        public static void Report(bool won) => Skill = NextSkill(Skill, won);
+
+        public sealed class Rival
+        {
+            public PlayerState State;
+            public DuelAuthority.Loadout Loadout;
+            public BotProfile Profile;
+        }
+
+        public static Rival Next(ProfileData player, System.Random rng)
+        {
+            float skill = Mathf.Clamp01(Skill + ((float)rng.NextDouble() - 0.5f) * 0.12f);
+            string lastName = PlayerPrefs.GetString(LastKey, "");
+            string name = Pick(Names.Where(n => n != lastName).ToArray(), rng);
+            PlayerPrefs.SetString(LastKey, name);
+            var hero = Pick(HeroCatalog.All.Where(h => h.Id != player.CharacterId).ToArray(), rng);
+            // Beginners meet the basic rifle; after that anything, never upgraded beyond the player's own.
+            string weapon = skill < 0.25f ? WeaponCatalog.DefaultWeaponId : Pick(WeaponCatalog.All.Keys.OrderBy(k => k).ToArray(), rng);
+            int level = Mathf.Min(player.WeaponLevel(player.WeaponId), Mathf.RoundToInt(skill * WeaponCatalog.MaxUpgradeLevel));
+            return new Rival
+            {
+                State = new PlayerState
+                {
+                    UserId = "bot", DisplayName = name, IsBot = true, CharacterId = hero.Id, WeaponId = weapon,
+                    SkinId = rng.NextDouble() < 0.3 ? Pick(HeroCatalog.All.ToArray(), rng).Id : HeroCatalog.OwnSkin,
+                    Trophies = Mathf.Max(0, player.Trophies + rng.Next(-40, 41)),
+                },
+                Loadout = new DuelAuthority.Loadout { WeaponId = weapon, WeaponLevel = level },
+                Profile = BotProfile.For(skill, (BotStyle)rng.Next(3)),
+            };
+        }
+
+        static T Pick<T>(T[] from, System.Random rng) => from[rng.Next(from.Length)];
+    }
+}

@@ -12,26 +12,159 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 919d6b51e2c035449a4f8cee58049c88, type: 3}
   m_Name: GameContent
   m_EditorClassIdentifier: SniperDuel.Runtime::SniperDuel.Content.GameContent
-  characters:
-  - {fileID: 11400000, guid: 8311e3e40212f274d8244db1cf507e01, type: 2}
-  - {fileID: 11400000, guid: 93f4db7ff1091ce49872fc1e09dea06f, type: 2}
+  body: {fileID: 11400000, guid: 6d6a24eea70a7ea4abf8feaee85668a5, type: 2}
   weapons:
   - {fileID: 11400000, guid: edd4075ae72467c43b457d91957c1748, type: 2}
   - {fileID: 11400000, guid: 40a3c00329504dc48957bb3d28d3b5ae, type: 2}
   - {fileID: 11400000, guid: e2d9bd28699747a41828081ce6e9321b, type: 2}
-  environmentPrefab: {fileID: 0}
-  barrelPrefab: {fileID: 0}
-  groundMaterial: {fileID: 2100000, guid: 1201e143ec6f74b43942b83ddd5cf769, type: 2}
-  wallMaterial: {fileID: 2100000, guid: 9d89257e4e076f641a05cde7facae03a, type: 2}
-  chunkMaterial: {fileID: 2100000, guid: 43a5aa4f37d2f804b920d4f867d7085a, type: 2}
-  debrisMaterial: {fileID: 2100000, guid: a34913b5a2c5a224fb3f15e0b0e3858b, type: 2}
+  rifleSkins:
+  - id: rook
+    material: {fileID: 2100000, guid: d954c76b705d9234cb16bf966e72bb5d, type: 2}
+  - id: reef
+    material: {fileID: 2100000, guid: e7e31ee1525373348a96568b4436a5a8, type: 2}
+  - id: ace
+    material: {fileID: 2100000, guid: a332f7cf3339e9a42879e799b8be60de, type: 2}
+  - id: axel
+    material: {fileID: 2100000, guid: 7c357b80bd42ffe41a62597597af395e, type: 2}
+  - id: rivet
+    material: {fileID: 2100000, guid: e9d6b8f07a147554595672d3e1f6535a, type: 2}
+  - id: nova
+    material: {fileID: 2100000, guid: 05e25c6b805f73d4880f594d15270703, type: 2}
+  - id: fern
+    material: {fileID: 2100000, guid: c3d42440a28cee14a91287aef326122f, type: 2}
+  - id: cove
+    material: {fileID: 2100000, guid: aef11a7d2ed6c2641b9116d2d00c5b6e, type: 2}
+  - id: flint
+    material: {fileID: 2100000, guid: 43be1404bb05cf4499eb372acf650fb1, type: 2}
+  - id: volt
+    material: {fileID: 2100000, guid: 9c63ee59326cae149988b99685d9d27a, type: 2}
+  - id: blaze
+    material: {fileID: 2100000, guid: 459083f19e1d55e4eb53e8eeff767f53, type: 2}
+  - id: lotus
+    material: {fileID: 2100000, guid: 24f0080f2b5371242a49b8cc9c0e6a47, type: 2}
+  - id: mint
+    material: {fileID: 2100000, guid: 7dc227fb97c5bf34da5d33367146827f, type: 2}
+  - id: frost
+    material: {fileID: 2100000, guid: 3a64003382f626d40808e797fe5e862b, type: 2}
+  - id: onyx
+    material: {fileID: 2100000, guid: 21ea611b3e0e9ff488ad4dfa7dea0af7, type: 2}
+  - id: echo
+    material: {fileID: 2100000, guid: 747785f7bb828ac46b534c87d0f7ad62, type: 2}
+  - id: kestrel
+    material: {fileID: 2100000, guid: 705708700b6ca0448aa85154915a829d, type: 2}
+  - id: sol
+    material: {fileID: 2100000, guid: 193371207aef2de4fa7645496aa0b9f1, type: 2}
+  - id: bishop
+    material: {fileID: 2100000, guid: 863772a81e90c6043b1c5c9a76d8f05d, type: 2}
+  - id: marshal
+    material: {fileID: 2100000, guid: bba0b1bb9133330468a32f6ab93e15c7, type: 2}
+  riflePrefab: {fileID: 1516141777135984325, guid: 0b87bef3bb15d81488f070f3bac713cb, type: 3}
+  props:
+  - kind: crate
+    whole: {fileID: 6941009665186866013, guid: 9cf32440c12944148b0c2558922b4577, type: 3}
+    broken: {fileID: 4644117996774035088, guid: 7bfdb82ab6306674dae8299e47f648c6, type: 3}
+    surface: 2
+  - kind: sandbags
+    whole: {fileID: 5220545067004454884, guid: 3a64844e7641b36479c00cae909c7bcf, type: 3}
+    broken: {fileID: 1559756354883907616, guid: d132b881afb0c094dbf97625d0e71b98, type: 3}
+    surface: 3
+  - kind: barrier
+    whole: {fileID: 6644087197291580349, guid: 4878a01ead328264fbf6eb7cb4fed5a9, type: 3}
+    broken: {fileID: 5679686120287196641, guid: e3e76300ae16da848a12ca66ed22f955, type: 3}
+    surface: 0
+  - kind: airunit
+    whole: {fileID: 8538197074298500431, guid: c279d05c7f9477e4f91beb733b478401, type: 3}
+    broken: {fileID: 2165460731349460013, guid: bca1804038a962c4d9dd09cff7b3223f, type: 3}
+    surface: 4
+  looks:
+  - arenaId: rooftop
+    sky: {fileID: 2100000, guid: f89aeb9d3e52e784c8627d01e17b4af8, type: 2}
+    wall: {fileID: 2100000, guid: 97b1a77bb0dfcf741a0feb9505c93552, type: 2}
+    building: {fileID: 2100000, guid: 0d0a91d9e4e5c9a498e10ac337d59056, type: 2}
+    wallSurface: 1
+    sun: {r: 1, g: 0.94509804, b: 0.84705883, a: 1}
+    sunIntensity: 1.75
+    sunAngles: {x: 46, y: -38, z: 0}
+    ambientSky: {r: 0.6627451, g: 0.7764706, b: 0.9098039, a: 1}
+    ambientEquator: {r: 0.65882355, g: 0.654902, b: 0.62352943, a: 1}
+    ambientGround: {r: 0.41960785, g: 0.39215687, b: 0.35686275, a: 1}
+    haze: {r: 0.76862746, g: 0.8666667, b: 0.93333334, a: 1}
+  - arenaId: sunset
+    sky: {fileID: 2100000, guid: 48973a69edab1ca46a31b83fcd279059, type: 2}
+    wall: {fileID: 2100000, guid: 0d0a91d9e4e5c9a498e10ac337d59056, type: 2}
+    building: {fileID: 2100000, guid: 97b1a77bb0dfcf741a0feb9505c93552, type: 2}
+    wallSurface: 0
+    sun: {r: 1, g: 0.7647059, b: 0.5411765, a: 1}
+    sunIntensity: 1.8
+    sunAngles: {x: 24, y: 48, z: 0}
+    ambientSky: {r: 0.654902, g: 0.62352943, b: 0.76862746, a: 1}
+    ambientEquator: {r: 0.7254902, g: 0.6039216, b: 0.5254902, a: 1}
+    ambientGround: {r: 0.41568628, g: 0.3372549, b: 0.3137255, a: 1}
+    haze: {r: 0.9607843, g: 0.7882353, b: 0.6431373, a: 1}
+  - arenaId: dusk
+    sky: {fileID: 2100000, guid: 5f592913e2348ac47b78122b13dd2df9, type: 2}
+    wall: {fileID: 2100000, guid: cb7d061bc0c7aac4da98b4e78d88351e, type: 2}
+    building: {fileID: 2100000, guid: 97b1a77bb0dfcf741a0feb9505c93552, type: 2}
+    wallSurface: 0
+    sun: {r: 0.7882353, g: 0.8, b: 1, a: 1}
+    sunIntensity: 1.35
+    sunAngles: {x: 38, y: -60, z: 0}
+    ambientSky: {r: 0.49803922, g: 0.54901963, b: 0.76862746, a: 1}
+    ambientEquator: {r: 0.54901963, g: 0.50980395, b: 0.6509804, a: 1}
+    ambientGround: {r: 0.30588236, g: 0.2901961, b: 0.3882353, a: 1}
+    haze: {r: 0.6627451, g: 0.6117647, b: 0.78431374, a: 1}
+  barrelPrefab: {fileID: 5952493235539389862, guid: 26f1159cbf07a224cae48ecbb4f07eb0, type: 3}
+  barrelBroken: {fileID: 6572379780664731815, guid: 074cd15030cf0334ebd0bfac7aa102b7, type: 3}
+  roofTile: {fileID: 1309747701822675935, guid: c5e25b2103605e840b1877306e25f32a, type: 3}
+  parapet: {fileID: 3504455584912969448, guid: bfcc06390a8b782468b4fb5de685bd26, type: 3}
+  railing: {fileID: 1648165030112608495, guid: 3ca0cc8756909db4db0bc28084bcf42a, type: 3}
+  groundMaterial: {fileID: 2100000, guid: bab235f5f47e91b4fb355d0a4c52d1cb, type: 2}
+  wallMaterial: {fileID: 2100000, guid: 97b1a77bb0dfcf741a0feb9505c93552, type: 2}
+  chunkMaterial: {fileID: 2100000, guid: 97b1a77bb0dfcf741a0feb9505c93552, type: 2}
+  debrisMaterial: {fileID: 2100000, guid: 97b1a77bb0dfcf741a0feb9505c93552, type: 2}
   barrelMaterial: {fileID: 2100000, guid: 524655d4f168c7548be460ef16151ca1, type: 2}
+  buildingMaterial: {fileID: 2100000, guid: 0d0a91d9e4e5c9a498e10ac337d59056, type: 2}
+  skylineMaterial: {fileID: 2100000, guid: 7d6e364fdb2e30c4cab34e6f4d6997af, type: 2}
   fxMaterial: {fileID: 2100000, guid: f4d98c730c20f5147b8faf13b278ff6b, type: 2}
   placeholderMaterial: {fileID: 2100000, guid: 18345f1274f352044827e121a5e9064f, type: 2}
-  wallImpactSfx: {fileID: 0}
-  bodyImpactSfx: {fileID: 0}
-  explosionSfx: {fileID: 0}
-  uiClickSfx: {fileID: 0}
-  winSfx: {fileID: 0}
-  loseSfx: {fileID: 0}
-  turnSfx: {fileID: 0}
+  surfaces:
+  - surface: 0
+    impact: {fileID: 7617982271532891477, guid: 0898b189a2b8ee74eb4efabba36ccf67, type: 3}
+    decals:
+    - {fileID: 5938321563178290450, guid: 82c7818c162744346b9da8636744de0e, type: 3}
+    - {fileID: 7664588731992182106, guid: 513dfdd01ccced447b64457dba04b1e3, type: 3}
+    - {fileID: 6648811046341194805, guid: 4712dd8d18bdb2440b6d27f9a2daf178, type: 3}
+  - surface: 1
+    impact: {fileID: 9035651458769521316, guid: 5ee5122b6e77f544ca40cf7490acbde9, type: 3}
+    decals:
+    - {fileID: 5938321563178290450, guid: 82c7818c162744346b9da8636744de0e, type: 3}
+    - {fileID: 7664588731992182106, guid: 513dfdd01ccced447b64457dba04b1e3, type: 3}
+    - {fileID: 6648811046341194805, guid: 4712dd8d18bdb2440b6d27f9a2daf178, type: 3}
+  - surface: 2
+    impact: {fileID: 5826704592529821469, guid: 50ce3d50297db924290b3cde88e69548, type: 3}
+    decals:
+    - {fileID: 1537945548256867528, guid: a7c47aa5835ec2a4f899150f70d090f9, type: 3}
+  - surface: 3
+    impact: {fileID: 6484573937507345434, guid: 25d199179abcbb84c842920ad739503c, type: 3}
+    decals: []
+  - surface: 4
+    impact: {fileID: 6900887848423424627, guid: 49ac28c05f01c0a4f8254f4db3400282, type: 3}
+    decals:
+    - {fileID: 2036291750387754253, guid: 1e2ac9da3b62e96439d6f932e1ed3a5e, type: 3}
+  - surface: 5
+    impact: {fileID: 474037768614747475, guid: f39c71e99a46f6540a46c755630f7c4c, type: 3}
+    decals: []
+  muzzleFlash: {fileID: 8294501389468394876, guid: c9471422b02ffb943a9580044ab9243d, type: 3}
+  tracer: {fileID: 8870102990517260968, guid: fb5885149dcb3c546acdfaf37f55554e, type: 3}
+  explosion: {fileID: 7928714189950525992, guid: 4ce7d322851550b448e877e0fda67e55, type: 3}
+  scorch: {fileID: 7552716974611668517, guid: 420dee9c0b33674478f2bc904e5acf7f, type: 3}
+  fireLoop: {fileID: 3772709448091582796, guid: b2cbaddf36db1af44bf70753a7875c95, type: 3}
+  smokeCloud: {fileID: 2668293305145936455, guid: 1c0aed8d7e252504f93c350a36df104e, type: 3}
+  collapseDust: {fileID: 1095308620455617818, guid: 84fe58367922cee4ba8d70f274dc84ab, type: 3}
+  footDust: {fileID: 5010571816835908486, guid: a8f04e55a4eb093498c9429085335005, type: 3}
+  heal: {fileID: 832916243808266789, guid: 2371169892b17384fa58cf737b289bb6, type: 3}
+  hitMarker: {fileID: 2800000, guid: 15a3a1afa9b27214991e2956e730dce2, type: 3}
+  hitMarkerHead: {fileID: 2800000, guid: 4328ee78afb394f498ddd95ce4d51fbf, type: 3}
+  casing: {fileID: 5601494798027770516, guid: 4a9207ba5adf72c4381c02d0ed132a4e, type: 3}
+  fragGrenade: {fileID: 2467336355423121376, guid: 14bf52f5f2098974e8fd2c8831ed9368, type: 3}
+  smokeGrenade: {fileID: 3309049385851911151, guid: a69edeb6334b69c42b9be656ea58183f, type: 3}

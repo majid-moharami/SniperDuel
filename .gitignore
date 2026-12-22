@@ -42,3 +42,16 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Breakline art pack: the repo is public, so raw models/textures stay local until the owner decides otherwise.
+# A fresh clone needs Assets/BreaklineAssets copied in from the pack (the .meta files here keep the references).
+client/Assets/BreaklineAssets/**/*.fbx
+client/Assets/BreaklineAssets/**/*.png
+# Rendered from the art pack by "Sniper Duel/Build Hero & Prop Assets" (ArtBuilder), same rule.
+client/Assets/_Project/Resources/Portraits/*.png
+# Generated media; the copies the game uses live in client/Assets/_Project.
+tools/media/out/
+
+# Unity build scratch and test-runner leftovers
+client/.utmp/
+client/Assets/InitTestScene*

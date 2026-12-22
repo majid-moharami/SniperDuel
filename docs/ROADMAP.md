@@ -1,12 +1,11 @@
 # Roadmap
 
-Built so far (guide steps 1–6, base level): local destruction prototype, Nakama setup, authoritative match and sync, networked destruction and collapse, matchmaking with bot fallback, meta RPCs.
+Done: the full duel with destruction, gadgets, breakable props, three arenas and sudden death; 20 heroes, three rifles and rifle skins; menus, shop, daily rewards, missions, leagues and leaderboards; bot duels with rivals that adapt to the player; the matching Nakama server (online is switched off in the client for now).
 
 ## Next
-1. **Integrate your art** ([ASSET_INTEGRATION.md](ASSET_INTEGRATION.md)): characters, animator, guns, skins, environment, barrel, wall materials, SFX.
-2. **First online test with Docker**: `server/` → `docker compose up -d`, Editor vs phone on LAN. Tune `HitValidationRadius`, chunk settle timings and interpolation on real latency.
-3. **Production UI**: replace the code-built uGUI with designed prefabs (menu, loadout/shop using `buy_weapon` / `upgrade_weapon`, leaderboard screen, results with trophy animation).
-4. **Feel**: scope sway/breath hold, hit markers, real VFX (muzzle flash, dust, explosion particles), camera polish, haptics.
-5. **More arenas**: add layouts to `arena.ts` + `ArenaLayouts.cs`, then pick by trophy tier.
-6. **Hardening**: server-side wall grids for line-of-sight validation, rate limiting, session refresh on resume, Google Play Games / Game Center account linking.
-7. **Release infra**: hosted Nakama (Heroic Cloud or VPS with TLS), `scheme=https` in `NakamaSettings`, remove `insecureHttpOption`, change server key and console password, analytics, crash reporting, store builds.
+1. **First real online test (parked until the bot game feels right).** Turn on `NakamaSettings.onlineEnabled`. Known client problems to fix first: the versus card never shows online, connecting twice at once opens two sockets, a changed server address is ignored while connected, and a saved login from another server blocks connecting. The server bot (`server/src/bot.ts`) is still the old simple one: port the behaviour of `Runtime/Bot/BotController.cs`. Then install Docker Desktop, `docker compose up -d` in `server/`, then Editor against a phone on the same Wi-Fi. So far the server is only verified with the mock runtime in `server/test/simulate.js`. Tune `HitValidationRadius`, chunk settle times and interpolation on real latency.
+2. **Phone pass.** Frame rate, heat, memory and touch feel on a mid-range Android device. Add level-of-detail meshes if heroes are too heavy.
+3. **First-time tutorial.** A guided first duel: hide, crouch, aim, break cover.
+4. **Balance** with real players: grenade and medkit strength, rifle prices, how fast coins arrive.
+5. **Hardening:** server-side wall grids for line-of-sight checks, rate limits, session refresh on resume, account linking (Google Play Games, Game Center).
+6. **Release:** hosted Nakama with TLS, `scheme=https` in `NakamaSettings`, remove `insecureHttpOption`, new server key and console password, analytics, crash reports, store listing. Gems are only earned in play today; selling them needs store billing and receipt checks on the server.

@@ -29,10 +29,10 @@ namespace SniperDuel.Match
         bool forfeitRequested;
         string forfeitUser;
 
-        public static OfflineMatchHost Create(DuelConfig config, int seed)
+        public static OfflineMatchHost Create(DuelConfig config, int seed, string arenaId = Arena.ArenaLayouts.DefaultArenaId)
         {
             var host = new GameObject("OfflineMatchHost").AddComponent<OfflineMatchHost>();
-            host.Authority = new DuelAuthority(config, host, seed);
+            host.Authority = new DuelAuthority(config, host, seed, arenaId);
             return host;
         }
 

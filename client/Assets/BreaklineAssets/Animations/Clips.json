@@ -1,0 +1,1354 @@
+{
+ "fps": 30,
+ "clips": [
+  {
+   "name": "Idle_Ready",
+   "group": "Stand",
+   "frames": 91,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Idle_LookAround",
+   "group": "Stand",
+   "frames": 121,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Aim_Idle",
+   "group": "Aim",
+   "frames": 91,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "Angry 0.3",
+   "note": ""
+  },
+  {
+   "name": "Aim_In",
+   "group": "Aim",
+   "frames": 15,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "Angry 0.3",
+   "note": ""
+  },
+  {
+   "name": "Aim_Out",
+   "group": "Aim",
+   "frames": 15,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "Angry 0.3",
+   "note": ""
+  },
+  {
+   "name": "Aim_Up45",
+   "group": "Aim",
+   "frames": 61,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "Angry 0.3",
+   "note": "aim offset pose"
+  },
+  {
+   "name": "Aim_Down45",
+   "group": "Aim",
+   "frames": 61,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "Angry 0.3",
+   "note": "aim offset pose"
+  },
+  {
+   "name": "Fire_Stand",
+   "group": "Fire",
+   "frames": 40,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "Fire",
+     "frame": 1
+    },
+    {
+     "name": "EjectCasing",
+     "frame": 26
+    }
+   ],
+   "face": "Angry 0.5",
+   "note": ""
+  },
+  {
+   "name": "Fire_Stand_NoBolt",
+   "group": "Fire",
+   "frames": 16,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "Fire",
+     "frame": 1
+    }
+   ],
+   "face": "Angry 0.5",
+   "note": ""
+  },
+  {
+   "name": "Fire_Crouch",
+   "group": "Fire",
+   "frames": 40,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "Fire",
+     "frame": 1
+    },
+    {
+     "name": "EjectCasing",
+     "frame": 26
+    }
+   ],
+   "face": "Angry 0.5",
+   "note": ""
+  },
+  {
+   "name": "Fire_Prone",
+   "group": "Fire",
+   "frames": 40,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "Fire",
+     "frame": 1
+    },
+    {
+     "name": "EjectCasing",
+     "frame": 26
+    }
+   ],
+   "face": "Angry 0.5",
+   "note": ""
+  },
+  {
+   "name": "Fire_Hip",
+   "group": "Fire",
+   "frames": 20,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "Fire",
+     "frame": 1
+    }
+   ],
+   "face": "Angry 0.5",
+   "note": ""
+  },
+  {
+   "name": "Aim_DryFire",
+   "group": "Fire",
+   "frames": 28,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "DryClick",
+     "frame": 2
+    }
+   ],
+   "face": "Angry 0.5",
+   "note": ""
+  },
+  {
+   "name": "Reload_Stand",
+   "group": "Reload",
+   "frames": 95,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "MagRelease",
+     "frame": 13
+    },
+    {
+     "name": "MagOut",
+     "frame": 16
+    },
+    {
+     "name": "MagGrab",
+     "frame": 36
+    },
+    {
+     "name": "MagIn",
+     "frame": 55
+    },
+    {
+     "name": "BoltBack",
+     "frame": 72
+    },
+    {
+     "name": "BoltForward",
+     "frame": 76
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Reload_Crouch",
+   "group": "Reload",
+   "frames": 95,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "MagRelease",
+     "frame": 13
+    },
+    {
+     "name": "MagOut",
+     "frame": 16
+    },
+    {
+     "name": "MagGrab",
+     "frame": 36
+    },
+    {
+     "name": "MagIn",
+     "frame": 55
+    },
+    {
+     "name": "BoltBack",
+     "frame": 72
+    },
+    {
+     "name": "BoltForward",
+     "frame": 76
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Reload_Prone",
+   "group": "Reload",
+   "frames": 95,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "MagRelease",
+     "frame": 13
+    },
+    {
+     "name": "MagOut",
+     "frame": 16
+    },
+    {
+     "name": "MagGrab",
+     "frame": 36
+    },
+    {
+     "name": "MagIn",
+     "frame": 55
+    },
+    {
+     "name": "BoltBack",
+     "frame": 72
+    },
+    {
+     "name": "BoltForward",
+     "frame": 76
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Walk_F",
+   "group": "Move",
+   "frames": 33,
+   "loop": true,
+   "speed": 1.0,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 16
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Walk_B",
+   "group": "Move",
+   "frames": 33,
+   "loop": true,
+   "speed": 0.79,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 16
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Walk_L",
+   "group": "Move",
+   "frames": 31,
+   "loop": true,
+   "speed": 0.76,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 15
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Walk_R",
+   "group": "Move",
+   "frames": 31,
+   "loop": true,
+   "speed": 0.76,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 15
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "AimWalk_F",
+   "group": "Move",
+   "frames": 33,
+   "loop": true,
+   "speed": 0.72,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 16
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "AimWalk_B",
+   "group": "Move",
+   "frames": 33,
+   "loop": true,
+   "speed": 0.57,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 16
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "AimWalk_L",
+   "group": "Move",
+   "frames": 31,
+   "loop": true,
+   "speed": 0.55,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 15
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "AimWalk_R",
+   "group": "Move",
+   "frames": 31,
+   "loop": true,
+   "speed": 0.55,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 15
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Run_F",
+   "group": "Move",
+   "frames": 21,
+   "loop": true,
+   "speed": 4.03,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 10
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Run_B",
+   "group": "Move",
+   "frames": 21,
+   "loop": true,
+   "speed": 2.41,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 10
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Run_L",
+   "group": "Move",
+   "frames": 21,
+   "loop": true,
+   "speed": 2.28,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 10
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Run_R",
+   "group": "Move",
+   "frames": 21,
+   "loop": true,
+   "speed": 2.28,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 10
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Sprint_F",
+   "group": "Move",
+   "frames": 18,
+   "loop": true,
+   "speed": 6.84,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 8
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "CrouchWalk_F",
+   "group": "Move",
+   "frames": 35,
+   "loop": true,
+   "speed": 0.74,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 17
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "CrouchWalk_B",
+   "group": "Move",
+   "frames": 35,
+   "loop": true,
+   "speed": 0.63,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 17
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "CrouchWalk_L",
+   "group": "Move",
+   "frames": 35,
+   "loop": true,
+   "speed": 0.54,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 17
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "CrouchWalk_R",
+   "group": "Move",
+   "frames": 35,
+   "loop": true,
+   "speed": 0.54,
+   "events": [
+    {
+     "name": "FootL",
+     "frame": 0
+    },
+    {
+     "name": "FootR",
+     "frame": 17
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Prone_Crawl",
+   "group": "Move",
+   "frames": 41,
+   "loop": true,
+   "speed": 0.55,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Turn_L90",
+   "group": "Move",
+   "frames": 24,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": "root rotation 90"
+  },
+  {
+   "name": "Turn_R90",
+   "group": "Move",
+   "frames": 24,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": "root rotation 90"
+  },
+  {
+   "name": "Jump_Start",
+   "group": "Air",
+   "frames": 15,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "Takeoff",
+     "frame": 10
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Jump_Air",
+   "group": "Air",
+   "frames": 25,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Jump_Land",
+   "group": "Air",
+   "frames": 21,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "Land",
+     "frame": 2
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Roll_F",
+   "group": "Air",
+   "frames": 32,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "Land",
+     "frame": 10
+    }
+   ],
+   "face": "",
+   "note": "root motion 2.35 m"
+  },
+  {
+   "name": "Slide",
+   "group": "Air",
+   "frames": 38,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "SlideStart",
+     "frame": 4
+    },
+    {
+     "name": "SlideEnd",
+     "frame": 26
+    }
+   ],
+   "face": "",
+   "note": "root motion 3.2 m"
+  },
+  {
+   "name": "Vault_Low",
+   "group": "Air",
+   "frames": 38,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "HandPlant",
+     "frame": 8
+    },
+    {
+     "name": "Land",
+     "frame": 22
+    }
+   ],
+   "face": "",
+   "note": "root motion 2.5 m, obstacle 0.9 m"
+  },
+  {
+   "name": "Crouch_Idle",
+   "group": "Crouch",
+   "frames": 91,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Crouch_Aim",
+   "group": "Crouch",
+   "frames": 91,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Stand_To_Crouch",
+   "group": "Crouch",
+   "frames": 18,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Crouch_To_Stand",
+   "group": "Crouch",
+   "frames": 20,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Prone_Idle",
+   "group": "Prone",
+   "frames": 91,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Prone_Aim",
+   "group": "Prone",
+   "frames": 91,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Crouch_To_Prone",
+   "group": "Prone",
+   "frames": 25,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "BodyDown",
+     "frame": 16
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Prone_To_Crouch",
+   "group": "Prone",
+   "frames": 25,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Cover_Idle",
+   "group": "Cover",
+   "frames": 91,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Cover_Peek_Left",
+   "group": "Cover",
+   "frames": 18,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Cover_Aim_Left",
+   "group": "Cover",
+   "frames": 61,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Cover_Fire_Left",
+   "group": "Cover",
+   "frames": 16,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "Fire",
+     "frame": 1
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Cover_Return_Left",
+   "group": "Cover",
+   "frames": 18,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Cover_Peek_Right",
+   "group": "Cover",
+   "frames": 18,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Cover_Aim_Right",
+   "group": "Cover",
+   "frames": 61,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Cover_Fire_Right",
+   "group": "Cover",
+   "frames": 16,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "Fire",
+     "frame": 1
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Cover_Return_Right",
+   "group": "Cover",
+   "frames": 18,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Cover_Peek_Over",
+   "group": "Cover",
+   "frames": 18,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Cover_Aim_Over",
+   "group": "Cover",
+   "frames": 61,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Cover_Fire_Over",
+   "group": "Cover",
+   "frames": 16,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "Fire",
+     "frame": 1
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Cover_Return_Over",
+   "group": "Cover",
+   "frames": 18,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Cover_Slide_In",
+   "group": "Cover",
+   "frames": 23,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "CoverHit",
+     "frame": 12
+    }
+   ],
+   "face": "",
+   "note": "root motion 1.1 m"
+  },
+  {
+   "name": "Cover_Flinch",
+   "group": "Cover",
+   "frames": 23,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": "bullets hitting the cover"
+  },
+  {
+   "name": "Melee_Butt",
+   "group": "Action",
+   "frames": 30,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "Swing",
+     "frame": 6
+    },
+    {
+     "name": "MeleeHit",
+     "frame": 11
+    }
+   ],
+   "face": "Angry 0.4",
+   "note": ""
+  },
+  {
+   "name": "Grenade_Throw",
+   "group": "Action",
+   "frames": 48,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "GrenadeGrab",
+     "frame": 8
+    },
+    {
+     "name": "PinPull",
+     "frame": 14
+    },
+    {
+     "name": "GrenadeRelease",
+     "frame": 28
+    }
+   ],
+   "face": "Angry 0.4",
+   "note": "grenade follows the weapon_l bone until release"
+  },
+  {
+   "name": "Hit_Head",
+   "group": "Hit",
+   "frames": 26,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "Pain",
+   "note": ""
+  },
+  {
+   "name": "Hit_Chest",
+   "group": "Hit",
+   "frames": 24,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "Pain",
+   "note": ""
+  },
+  {
+   "name": "Hit_ShoulderL",
+   "group": "Hit",
+   "frames": 22,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "Pain",
+   "note": ""
+  },
+  {
+   "name": "Hit_ShoulderR",
+   "group": "Hit",
+   "frames": 22,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "Pain",
+   "note": ""
+  },
+  {
+   "name": "Hit_Leg",
+   "group": "Hit",
+   "frames": 30,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "Pain",
+   "note": ""
+  },
+  {
+   "name": "Hit_Crouch",
+   "group": "Hit",
+   "frames": 22,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "Pain",
+   "note": ""
+  },
+  {
+   "name": "Hit_Prone",
+   "group": "Hit",
+   "frames": 20,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "Pain",
+   "note": ""
+  },
+  {
+   "name": "Knockback",
+   "group": "Hit",
+   "frames": 31,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "Pain",
+   "note": "explosion push, root motion 1.1 m"
+  },
+  {
+   "name": "Death_Back",
+   "group": "Death",
+   "frames": 45,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "DropWeapon",
+     "frame": 12
+    },
+    {
+     "name": "BodyDown",
+     "frame": 20
+    }
+   ],
+   "face": "Pain, then both blinks at 1",
+   "note": ""
+  },
+  {
+   "name": "Death_Forward",
+   "group": "Death",
+   "frames": 42,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "DropWeapon",
+     "frame": 10
+    },
+    {
+     "name": "BodyDown",
+     "frame": 21
+    }
+   ],
+   "face": "Pain, then both blinks at 1",
+   "note": ""
+  },
+  {
+   "name": "Death_Headshot",
+   "group": "Death",
+   "frames": 42,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "DropWeapon",
+     "frame": 3
+    },
+    {
+     "name": "BodyDown",
+     "frame": 19
+    }
+   ],
+   "face": "Pain, then both blinks at 1",
+   "note": ""
+  },
+  {
+   "name": "Death_Crouch",
+   "group": "Death",
+   "frames": 40,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "DropWeapon",
+     "frame": 9
+    },
+    {
+     "name": "BodyDown",
+     "frame": 17
+    }
+   ],
+   "face": "Pain, then both blinks at 1",
+   "note": ""
+  },
+  {
+   "name": "Death_Prone",
+   "group": "Death",
+   "frames": 30,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "DropWeapon",
+     "frame": 6
+    }
+   ],
+   "face": "Pain, then both blinks at 1",
+   "note": ""
+  },
+  {
+   "name": "Death_Explosion",
+   "group": "Death",
+   "frames": 44,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "DropWeapon",
+     "frame": 5
+    },
+    {
+     "name": "BodyDown",
+     "frame": 20
+    }
+   ],
+   "face": "Pain, then both blinks at 1",
+   "note": "root motion 1.85 m"
+  },
+  {
+   "name": "GetUp_Back",
+   "group": "Hit",
+   "frames": 43,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "Pain",
+   "note": ""
+  },
+  {
+   "name": "Lobby_Idle",
+   "group": "Lobby",
+   "frames": 151,
+   "loop": true,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Lobby_Inspect",
+   "group": "Lobby",
+   "frames": 110,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Lobby_Select",
+   "group": "Lobby",
+   "frames": 70,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "Whoosh",
+     "frame": 12
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Victory",
+   "group": "Lobby",
+   "frames": 121,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "Cheer",
+     "frame": 15
+    },
+    {
+     "name": "Land",
+     "frame": 21
+    }
+   ],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Victory_Cool",
+   "group": "Lobby",
+   "frames": 121,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Defeat",
+   "group": "Lobby",
+   "frames": 121,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Emote_Wave",
+   "group": "Lobby",
+   "frames": 70,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Emote_ThumbsUp",
+   "group": "Lobby",
+   "frames": 68,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Emote_Taunt",
+   "group": "Lobby",
+   "frames": 70,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "",
+   "note": ""
+  },
+  {
+   "name": "Radio_Call",
+   "group": "Action",
+   "frames": 64,
+   "loop": false,
+   "speed": 0.0,
+   "events": [],
+   "face": "Angry 0.4",
+   "note": ""
+  },
+  {
+   "name": "Heal",
+   "group": "Action",
+   "frames": 64,
+   "loop": false,
+   "speed": 0.0,
+   "events": [
+    {
+     "name": "HealStart",
+     "frame": 28
+    }
+   ],
+   "face": "Angry 0.4",
+   "note": ""
+  }
+ ]
+}

@@ -1,10 +1,12 @@
 using System;
-using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
+using SniperDuel.Arena;
 using SniperDuel.Bot;
 using SniperDuel.Content;
 using SniperDuel.Gameplay;
 using SniperDuel.Match;
+using SniperDuel.Meta;
 using SniperDuel.Net;
 using SniperDuel.Protocol;
 using SniperDuel.Rules;
@@ -14,32 +16,35 @@ using UnityEngine;
 namespace SniperDuel.App
 {
     /// <summary>
-    /// Application root: menu, practice (local authority + bot) and online (Nakama) match flow, results and
-    /// profile persistence. Auto-created on start if the loaded scene doesn't already contain one.
+    /// Application root: menus, practice (local authority + bot), online duels (Nakama) and results.
+    /// Auto-created on start if the loaded scene doesn't already contain one.
     /// </summary>
     public sealed class GameApp : MonoBehaviour
     {
         public static GameApp Instance { get; private set; }
 
-        enum Mode { None, Practice, Online }
+        enum Mode { None, Practice, Play }
 
         GameContent content;
-        PlayerProfile profile;
         NakamaService nakama;
         CameraRig cam;
-        MainMenuScreen menu;
+        MenuShell menu;
         HudScreen hud;
+        VersusScreen versus;
         ResultScreen results;
+        LobbyStage stage;
         readonly DuelConfig config = DuelConfig.Default;
 
         Mode mode;
         MatchController match;
         OfflineMatchHost offlineHost;
-        BotController bot;
+        BotController bot, pilotBot;
         CancellationTokenSource searchCts;
 
         public MatchController CurrentMatch => match;
         public OfflineMatchHost OfflineHost => offlineHost;
+        public MetaService Meta { get; private set; }
+        public MenuShell Menu => menu;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void AutoCreate()
@@ -60,25 +65,27 @@ namespace SniperDuel.App
             EnsureLight();
 
             content = GameContent.Load();
-            profile = PlayerProfile.LoadLocal();
             nakama = NakamaService.Create(transform);
+            Meta = new MetaService(nakama);
             cam = CameraRig.Create();
             DontDestroyOnLoad(cam.gameObject);
+            Sfx.Create(transform);
             Fx.Create(transform, content);
 
-            menu = MainMenuScreen.Create(transform, nakama.Settings.EffectiveHost);
-            hud = HudScreen.Create(transform);
+            menu = MenuShell.Create(transform, Meta, content, nakama.Settings.onlineEnabled ? nakama.Settings.EffectiveHost : null);
+            hud = HudScreen.Create(transform, content);
+            versus = VersusScreen.Create(transform);
             results = ResultScreen.Create(transform);
 
             menu.PlayPractice += StartPractice;
-            menu.PlayOnline += StartOnline;
-            menu.CancelSearch += CancelSearch;
-            menu.CycleWeapon += CycleWeapon;
-            menu.ServerHostChanged += h => { nakama.Settings.EffectiveHost = h; menu.SetStatus("Server host set to " + nakama.Settings.EffectiveHost); };
-            results.PlayAgain += () => { var m = mode; EndMatch(); if (m == Mode.Online) StartOnline(); else StartPractice(); };
-            results.BackToMenu += () => { EndMatch(); ShowMenu(); };
+            menu.PlayOnline += Play;
+            menu.CancelSearch += () => searchCts?.Cancel();
+            menu.HostChanged += h => { nakama.Settings.EffectiveHost = h; ConnectQuietly(); };
+            results.PlayAgain += () => { var m = mode; results.Hide(); if (m == Mode.Play) { ShowMenu(); Play(); } else StartPractice(); };
+            results.BackToMenu += () => { mode = Mode.None; ShowMenu(); };
 
             ShowMenu();
+            ConnectQuietly();
         }
 
         static void EnsureLight()
@@ -87,151 +94,192 @@ namespace SniperDuel.App
             var go = new GameObject("Sun");
             var light = go.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.intensity = 1.2f;
             light.shadows = LightShadows.Soft;
             go.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
             DontDestroyOnLoad(go);
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.62f, 0.7f, 0.8f);
-            RenderSettings.ambientEquatorColor = new Color(0.5f, 0.5f, 0.48f);
-            RenderSettings.ambientGroundColor = new Color(0.3f, 0.28f, 0.25f);
+        }
+
+        /// <summary>Show the online profile as soon as the server answers; stay on the practice profile otherwise.</summary>
+        async void ConnectQuietly()
+        {
+            if (!nakama.Settings.onlineEnabled) return;
+            try { await Meta.ConnectAsync(); }
+            catch (Exception e) { Debug.LogWarning("[SniperDuel] Background connect failed: " + e.Message); }
         }
 
         void ShowMenu()
         {
             hud.Hide();
             results.Hide();
-            menu.SetSearching(false);
-            menu.Show(profile);
-            // Overview shot behind the menu (no arena yet; just the sky colour).
-            menu.SetStatus("");
+            versus.Hide();
+            Sfx.Scene(false);
+            OpenStage();
+            menu.SetSearching(null);
+            menu.Show(stage);
+        }
+
+        void OpenStage()
+        {
+            if (stage == null) stage = LobbyStage.Create(transform, content, cam);
+        }
+
+        void CloseStage()
+        {
+            menu.Hide();
+            results.Hide();
+            if (stage == null) return;
+            Destroy(stage.gameObject);
+            stage = null;
+            Resources.UnloadUnusedAssets();
         }
 
         // ------------------------------------------------------------------ practice
 
-        public void StartPractice()
+        public void StartPractice() => StartBotDuel(Mode.Practice);
+
+        void Play()
         {
+            if (nakama.Settings.onlineEnabled) StartOnline();
+            else StartCoroutine(FindBotRival());
+        }
+
+        /// <summary>A moment of searching, then a bot. The first releases will often have no other player around.</summary>
+        System.Collections.IEnumerator FindBotRival()
+        {
+            if (searchCts != null) yield break;
+            var cts = searchCts = new CancellationTokenSource();
+            float wait = UnityEngine.Random.Range(1.2f, 2.4f);
+            menu.SetSearching("FINDING A RIVAL");
+            while (wait > 0f && !cts.IsCancellationRequested) { wait -= Time.unscaledDeltaTime; yield return null; }
+            searchCts = null;
+            menu.SetSearching(null);
+            if (!cts.IsCancellationRequested) StartBotDuel(Mode.Play);
+        }
+
+        /// <summary>Bot against bot, for tests: the local side is played by <paramref name="local"/> and nothing is saved.</summary>
+        public void StartBotTest(BotProfile local, BotProfile rival, string weaponId, int seed) => StartBotDuel(Mode.Practice, local, rival, weaponId, seed);
+
+        void StartBotDuel(Mode kind, BotProfile pilot = null, BotProfile rivalProfile = null, string testWeapon = null, int? seed = null)
+        {
+            searchCts?.Cancel(); // a search still running must not replace this duel later
             EndMatch();
-            mode = Mode.Practice;
-            menu.Hide();
-            int seed = Environment.TickCount;
-            offlineHost = OfflineMatchHost.Create(config, seed);
+            mode = kind;
+            var p = Meta.Profile;
+            var rng = seed.HasValue ? new System.Random(seed.Value) : new System.Random();
+            bool test = pilot != null;
+            var rival = BotRoster.Next(p, rng);
+            if (test)
+            {
+                rival.Profile = rivalProfile;
+                rival.State.WeaponId = testWeapon;
+                rival.Loadout = new DuelAuthority.Loadout { WeaponId = testWeapon };
+            }
+            offlineHost = OfflineMatchHost.Create(config, rng.Next(), ArenaLayouts.All[rng.Next(ArenaLayouts.All.Length)]);
+            offlineHost.Authority.RewardFor = (id, won, stats) => 
+            {
+                if (id != "local" || test) return new Reward { Stats = stats };
+                BotRoster.Report(won);
+                return Meta.LocalReward(won, stats, kind == Mode.Play);
+            };
+
             var human = new PlayerState
             {
-                UserId = "local",
-                DisplayName = profile.displayName,
-                WeaponId = profile.weaponId,
-                CharacterId = profile.characterId,
-                SkinId = profile.skinId,
+                UserId = "local", DisplayName = p.DisplayName, WeaponId = p.WeaponId, CharacterId = p.CharacterId, SkinId = p.SkinId, Trophies = p.Trophies,
             };
-            var botState = new PlayerState
-            {
-                UserId = "bot",
-                DisplayName = "Training Bot",
-                IsBot = true,
-                WeaponId = WeaponCatalog.DefaultWeaponId,
-                CharacterId = content.characters.Count > 1 && content.characters[1] != null ? content.characters[1].id : profile.characterId,
-                SkinId = "default",
-            };
-            var humanLink = offlineHost.Connect(human, new DuelAuthority.Loadout { WeaponId = profile.weaponId, WeaponLevel = profile.WeaponLevel(profile.weaponId) });
-            var botLink = offlineHost.Connect(botState, new DuelAuthority.Loadout { WeaponId = botState.WeaponId, WeaponLevel = 0 });
-            bot = BotController.Create(botLink, config, BotController.Difficulty.Normal, seed + 1);
+            if (test) human.WeaponId = testWeapon;
+            var humanLink = offlineHost.Connect(human, new DuelAuthority.Loadout { WeaponId = human.WeaponId, WeaponLevel = test ? 0 : p.WeaponLevel(p.WeaponId) });
+            var botLink = offlineHost.Connect(rival.State, rival.Loadout);
+            bot = BotController.Create(botLink, config, rival.Profile, rng.Next());
             BeginMatch(humanLink);
+            if (test) match.Pilot = pilotBot = BotController.Create(humanLink, config, pilot, rng.Next());
         }
 
         // ------------------------------------------------------------------ online
 
         async void StartOnline()
         {
+            if (searchCts != null) return;
             EndMatch();
-            mode = Mode.Online;
-            menu.Show(profile);
-            menu.SetSearching(true, "Connecting...");
-            if (!await nakama.ConnectAsync())
+            mode = Mode.Play;
+            var cts = searchCts = new CancellationTokenSource();
+            try
             {
-                menu.SetSearching(false);
-                menu.SetStatus("Can't reach the server (" + nakama.LastError + "). Is Nakama running? Practice works offline.");
-                mode = Mode.None;
-                return;
+                menu.SetSearching("CONNECTING");
+                if (!Meta.Online && !await Meta.ConnectAsync())
+                {
+                    if (!cts.IsCancellationRequested) menu.Toast("Can't reach the server. Practice works offline.", true);
+                    Debug.LogWarning("[SniperDuel] Online play unavailable: " + nakama.LastError);
+                    mode = Mode.None;
+                    return;
+                }
+                if (cts.IsCancellationRequested) { mode = Mode.None; return; }
+                var session = await nakama.FindMatchAsync(Meta.Profile.Trophies,
+                    t => menu.SetSearching($"FINDING A RIVAL   {Mathf.FloorToInt(t)}", "Looking for players in your league"), cts.Token);
+                if (session == null)
+                {
+                    if (!cts.IsCancellationRequested) menu.Toast("Couldn't find a duel. Please try again.", true);
+                    mode = Mode.None;
+                    return;
+                }
+                BeginMatch(session);
             }
-            await nakama.RefreshProfileAsync(profile);
-            menu.Show(profile);
-            menu.SetSearching(true, "Searching for opponent...");
-            searchCts = new CancellationTokenSource();
-            var session = await nakama.FindMatchAsync(profile.trophies,
-                t => menu.SetSearching(true, $"Searching for opponent... {Mathf.FloorToInt(t)}s"), searchCts.Token);
-            searchCts = null;
-            if (session == null)
+            finally
             {
-                menu.SetSearching(false);
-                menu.SetStatus(nakama.LastError != null ? "Matchmaking failed: " + nakama.LastError : "Search cancelled.");
-                mode = Mode.None;
-                return;
+                searchCts = null;
+                menu.SetSearching(null);
             }
-            menu.SetSearching(false);
-            menu.Hide();
-            BeginMatch(session);
         }
-
-        void CancelSearch() => searchCts?.Cancel();
 
         // ------------------------------------------------------------------ match lifecycle
 
         void BeginMatch(MatchSession session)
         {
-            results.Hide();
+            CloseStage();
             match = MatchController.Create(session, content, hud, cam, config);
+            match.Ready += s =>
+            {
+                string me = session.LocalUserId;
+                versus.Show(s.Players.Find(p => p.UserId == me), s.Players.Find(p => p.UserId != me));
+            };
             match.Finished += OnMatchFinished;
-            match.Abandoned += () => { EndMatch(); ShowMenu(); };
+            match.Abandoned += () =>
+            {
+                // Settle it now: the host is about to go, and walking out must cost what the leave dialog says.
+                if (offlineHost != null) offlineHost.Authority.Forfeit("local");
+                EndMatch(); mode = Mode.None; ShowMenu(); RefreshOnline();
+            };
         }
 
-        async void OnMatchFinished(MatchOverMsg msg)
+        void OnMatchFinished(MatchOverMsg msg)
         {
             string me = match.Session.LocalUserId;
-            hud.Hide();
-            results.Show(msg, me);
-            if (mode == Mode.Practice)
-            {
-                profile.matches++;
-                if (msg.WinnerId == me) profile.wins++;
-                if (msg.Rewards != null && msg.Rewards.TryGetValue(me, out var r)) profile.coins += r.Coins;
-                profile.SaveLocal();
-            }
-            else if (mode == Mode.Online && nakama.IsConnected)
-            {
-                await nakama.RefreshProfileAsync(profile); // server already granted rewards authoritatively
-                profile.SaveLocal();
-            }
+            Reward reward = null;
+            msg.Rewards?.TryGetValue(me, out reward);
+            bool won = msg.WinnerId == me;
+            EndMatch();
+            Sfx.Scene(false);
+            OpenStage();
+            stage.SetHero(Meta.Profile.CharacterId, Meta.Profile.SkinId);
+            stage.Pose(won);
+            cam.SnapNow();
+            results.Show(msg, me, reward);
+            RefreshOnline(); // the server already granted online rewards
+        }
+
+        async void RefreshOnline()
+        {
+            if (nakama.IsConnected) await Meta.RefreshAsync();
         }
 
         void EndMatch()
         {
-            if (match != null)
-            {
-                Destroy(match.gameObject);
-                match = null;
-            }
+            versus.Hide();
+            if (match != null) { Destroy(match.gameObject); match = null; }
             if (bot != null) { Destroy(bot.gameObject); bot = null; }
+            if (pilotBot != null) { Destroy(pilotBot.gameObject); pilotBot = null; }
             if (offlineHost != null) { Destroy(offlineHost.gameObject); offlineHost = null; }
             nakama.ClearActiveMatch();
             hud.Hide();
-        }
-
-        // ------------------------------------------------------------------ loadout
-
-        async void CycleWeapon()
-        {
-            var ids = new List<string>(mode == Mode.Online || nakama.IsConnected ? profile.unlockedWeapons : new List<string>(WeaponCatalog.All.Keys));
-            if (ids.Count == 0) return;
-            int i = ids.IndexOf(profile.weaponId);
-            profile.weaponId = ids[(i + 1) % ids.Count];
-            profile.SaveLocal();
-            menu.Show(profile);
-            if (nakama.IsConnected)
-            {
-                try { await nakama.EquipAsync(profile.weaponId, profile.characterId, profile.skinId); }
-                catch (Exception e) { menu.SetStatus("Equip failed: " + e.Message); }
-            }
         }
     }
 }

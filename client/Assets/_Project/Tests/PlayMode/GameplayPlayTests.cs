@@ -13,12 +13,25 @@ namespace SniperDuel.Tests
 {
     public class GameplayPlayTests
     {
+        const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+
+        /// <summary>Removes a duel left over from another test: its walls stand where these tests drop things.</summary>
+        [UnitySetUp]
+        public IEnumerator ClearWorld()
+        {
+            Time.timeScale = 1f;
+            if (GameApp.Instance != null) typeof(GameApp).GetMethod("EndMatch", Hidden).Invoke(GameApp.Instance, null);
+            yield return null;
+            yield return new WaitForFixedUpdate();
+        }
+
         [UnityTest]
         public IEnumerator UndercutWallDropsChunkThatSettles()
         {
             Layers.ConfigureCollisionMatrix();
             var arena = ArenaView.Create(GameContent.Load());
-            arena.Build(ArenaLayouts.Walls(ArenaLayouts.DefaultArenaId), ArenaLayouts.Barrels(ArenaLayouts.DefaultArenaId));
+            string id = ArenaLayouts.DefaultArenaId;
+            arena.Build(id, ArenaLayouts.Walls(id), ArenaLayouts.Barrels(id), ArenaLayouts.Props(id));
             WallChunk spawned = null;
             ChunkTransformMsg settled = null;
             int transforms = 0;
@@ -35,13 +48,49 @@ namespace SniperDuel.Tests
                 arena.ApplyWallImpact(new WallImpactMsg { WallId = wall.WallId, LocalX = 0.2f + i * 0.4f, LocalY = 0.3f, Radius = 0.3f, Seed = 100 + i, ImpactIndex = i }, true, new Vector3(0, 2, 10));
 
             Assert.IsNotNull(spawned, "an unsupported chunk should detach");
-            float startY = spawned.transform.position.y;
+            // Measure the visible middle: the pivot is the wall's base corner, which lifts when a chunk topples over.
+            var body = spawned.GetComponentInChildren<Renderer>();
+            float startY = body.bounds.center.y;
             float t = 0f;
             while (settled == null && t < 5f) { t += Time.deltaTime; yield return null; }
             Assert.IsNotNull(settled, "chunk should report settled within the timeout");
             Assert.Greater(transforms, 0, "chunk should stream transforms while falling");
-            Assert.LessOrEqual(settled.Pos[1], startY + 0.01f, "chunk must not move upward");
+            Assert.Less(body.bounds.center.y, startY - 0.2f, "the chunk must have come down");
+            Assert.Greater(body.bounds.min.y, -0.1f, "the chunk must rest on the roof, not sink through it");
             Object.Destroy(arena.gameObject);
+        }
+
+        [UnityTest]
+        public IEnumerator LeavingADuelCostsTrophiesAndMakesTheNextBotEasier()
+        {
+            const string ProfileKey = "sd.profile.v2";
+            string savedProfile = PlayerPrefs.GetString(ProfileKey, "");
+            float savedSkill = SniperDuel.Bot.BotRoster.Skill;
+            var app = GameApp.Instance != null ? GameApp.Instance : new GameObject("GameApp").AddComponent<GameApp>();
+            yield return null;
+            try
+            {
+                var profile = app.Meta.Profile;
+                int trophies = profile.Trophies = 50, played = profile.Matches;
+                SniperDuel.Bot.BotRoster.Skill = 0.5f;
+                typeof(GameApp).GetMethod("Play", Hidden).Invoke(app, null);
+                float guard = Time.realtimeSinceStartup + 10f;
+                while (app.CurrentMatch == null && Time.realtimeSinceStartup < guard) yield return null;
+                Assert.IsNotNull(app.CurrentMatch, "PLAY must find a bot rival");
+                yield return null;
+                app.CurrentMatch.GetType().GetMethod("Leave", Hidden).Invoke(app.CurrentMatch, null);
+                yield return null;
+                Assert.IsTrue(app.CurrentMatch == null, "back in the menu");
+                Assert.AreEqual(trophies + SniperDuel.Meta.Economy.BotLossTrophies, profile.Trophies);
+                Assert.AreEqual(played + 1, profile.Matches, "counted exactly once");
+                Assert.Less(SniperDuel.Bot.BotRoster.Skill, 0.5f);
+            }
+            finally
+            {
+                SniperDuel.Bot.BotRoster.Skill = savedSkill;
+                if (savedProfile == "") PlayerPrefs.DeleteKey(ProfileKey); else PlayerPrefs.SetString(ProfileKey, savedProfile);
+                PlayerPrefs.Save();
+            }
         }
 
         [UnityTest]

@@ -24,6 +24,8 @@ namespace SniperDuel.Match
         public event Action<TurnTimeoutMsg> TurnTimeout;
         public event Action<MatchOverMsg> MatchOver;
         public event Action<BotShotMsg> BotShot;
+        public event Action<GadgetEventMsg> Gadget;
+        public event Action<PropStateMsg> PropState;
         public event Action<string> ConnectionChanged; // "lost" | "restored" | "failed"
 
         public abstract void Send(long opCode, object payload);
@@ -48,6 +50,8 @@ namespace SniperDuel.Match
                     case OpCodes.TurnTimeout: TurnTimeout?.Invoke(Wire.FromJson<TurnTimeoutMsg>(json)); break;
                     case OpCodes.MatchOver: MatchOver?.Invoke(Wire.FromJson<MatchOverMsg>(json)); break;
                     case OpCodes.BotShot: BotShot?.Invoke(Wire.FromJson<BotShotMsg>(json)); break;
+                    case OpCodes.GadgetEvent: Gadget?.Invoke(Wire.FromJson<GadgetEventMsg>(json)); break;
+                    case OpCodes.PropState: PropState?.Invoke(Wire.FromJson<PropStateMsg>(json)); break;
                     default: Debug.LogWarning($"[SniperDuel] Unknown op code {opCode}"); break;
                 }
             }

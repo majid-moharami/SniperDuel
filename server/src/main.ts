@@ -16,6 +16,12 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
     initializer.registerRpc('equip_loadout', rpcEquipLoadout);
     initializer.registerRpc('buy_weapon', rpcBuyWeapon);
     initializer.registerRpc('upgrade_weapon', rpcUpgradeWeapon);
+    initializer.registerRpc('buy_hero', rpcBuyHero);
+    initializer.registerRpc('buy_skin', rpcBuySkin);
+    initializer.registerRpc('claim_daily', rpcClaimDaily);
+    initializer.registerRpc('claim_mission', rpcClaimMission);
+    initializer.registerRpc('set_name', rpcSetName);
+    initializer.registerRpc('get_leaderboard', rpcGetLeaderboard);
     initializer.registerAfterAuthenticateDevice(afterAuthenticateDevice);
     createLeaderboards(nk, logger);
     logger.info('Sniper Duel module loaded (node %s)', ctx.node || '?');

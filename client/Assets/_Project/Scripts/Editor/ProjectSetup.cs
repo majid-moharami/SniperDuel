@@ -37,6 +37,7 @@ namespace SniperDuel.EditorTools
             var mats = EnsureMaterials();
             var content = EnsureContent(mats);
             EnsureNakamaSettings();
+            ArtBuilder.EnsureArt(content);
             EnsureScene();
             ConfigurePlayer();
             AssetDatabase.SaveAssets();
@@ -127,24 +128,16 @@ namespace SniperDuel.EditorTools
 
         static GameContent EnsureContent(Mats mats)
         {
-            var operatorDef = Asset<CharacterDefinition>($"{ContentDir}/Character_Operator.asset", c =>
-            {
-                c.id = "operator";
-                c.displayName = "Operator";
-                c.skins = new List<SkinDefinition> { new SkinDefinition { id = "default", displayName = "Default", tint = new Color(0.25f, 0.55f, 0.9f) } };
-            });
-            var rivalDef = Asset<CharacterDefinition>($"{ContentDir}/Character_Rival.asset", c =>
-            {
-                c.id = "rival";
-                c.displayName = "Rival";
-                c.skins = new List<SkinDefinition> { new SkinDefinition { id = "default", displayName = "Default", tint = new Color(0.85f, 0.35f, 0.2f) } };
-            });
+            var body = Asset<CharacterDefinition>($"{ContentDir}/Character_Body.asset", c => { });
             var scout = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Scout.asset", w => { w.id = "rifle_scout"; w.displayName = "Scout"; });
-            var breaker = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Breaker.asset", w => { w.id = "rifle_breaker"; w.displayName = "Breaker"; w.tracerColor = new Color(1f, 0.5f, 0.2f); });
-            var hawk = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Hawk.asset", w => { w.id = "rifle_hawk"; w.displayName = "Hawk"; w.tracerColor = new Color(0.5f, 0.9f, 1f); });
+            var breaker = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Breaker.asset", w => { w.id = "rifle_breaker"; w.displayName = "Breaker"; });
+            var hawk = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Hawk.asset", w => { w.id = "rifle_hawk"; w.displayName = "Hawk"; });
+            Describe(scout, "Balanced and dependable. A good head shot takes 60.", "shot_scout", new Color(1f, 0.85f, 0.4f));
+            Describe(breaker, "Heavy rounds tear big holes in cover.", "shot_breaker", new Color(1f, 0.5f, 0.2f));
+            Describe(hawk, "Long scope, small holes, brutal head shots.", "shot_hawk", new Color(0.5f, 0.9f, 1f));
 
             var content = Asset<GameContent>($"{ResourcesDir}/GameContent.asset", g => { });
-            if (content.characters.Count == 0) content.characters.AddRange(new[] { operatorDef, rivalDef });
+            content.body = body;
             if (content.weapons.Count == 0) content.weapons.AddRange(new[] { scout, breaker, hawk });
             if (content.groundMaterial == null) content.groundMaterial = mats.Ground;
             if (content.wallMaterial == null) content.wallMaterial = mats.Wall;
@@ -155,6 +148,14 @@ namespace SniperDuel.EditorTools
             if (content.fxMaterial == null) content.fxMaterial = mats.Fx;
             EditorUtility.SetDirty(content);
             return content;
+        }
+
+        static void Describe(WeaponDefinition w, string text, string sound, Color tracer)
+        {
+            w.description = text;
+            w.fireSound = sound;
+            w.tracerColor = tracer;
+            EditorUtility.SetDirty(w);
         }
 
         static void EnsureNakamaSettings() => Asset<NakamaSettings>($"{ResourcesDir}/NakamaSettings.asset", s => { });
@@ -205,7 +206,8 @@ namespace SniperDuel.EditorTools
             PlayerSettings.productName = "Sniper Duel";
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.moharami.sniperduel");
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.iOS, "com.moharami.sniperduel");
-            PlayerSettings.bundleVersion = "0.1.0";
+            PlayerSettings.bundleVersion = "0.2.0";
+            PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
@@ -225,20 +227,47 @@ namespace SniperDuel.EditorTools
 
         // ------------------------------------------------------------------ build
 
+        /// <summary>The APK to hand to players for testing: full speed, no profiler. Signed with the debug key, so not for the store.</summary>
+        [MenuItem("Sniper Duel/Build Android APK", priority = 19)]
+        public static void BuildAndroid() => BuildApk("SniperDuel.apk", BuildOptions.None);
+
         [MenuItem("Sniper Duel/Build Android APK (Development)", priority = 20)]
-        public static void BuildAndroidDev()
+        public static void BuildAndroidDev() => BuildApk("SniperDuel-dev.apk", BuildOptions.Development);
+
+        static void BuildApk(string file, BuildOptions options)
         {
             Setup();
             Directory.CreateDirectory("Builds/Android");
-            var options = new BuildPlayerOptions
+            Build(new BuildPlayerOptions
             {
                 scenes = new[] { ScenePath },
-                locationPathName = "Builds/Android/SniperDuel-dev.apk",
+                locationPathName = "Builds/Android/" + file,
                 target = BuildTarget.Android,
+                options = options,
+            }, "Android");
+        }
+
+        /// <summary>Windows dev player, used for visual QA with -sdAutoplay (see DevAutoplay).</summary>
+        [MenuItem("Sniper Duel/Build Windows Player (Development)", priority = 21)]
+        public static void BuildWindowsDev()
+        {
+            Setup();
+            Directory.CreateDirectory("Builds/Windows");
+            Build(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = "Builds/Windows/SniperDuel.exe",
+                target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.Development,
-            };
+            }, "Windows");
+        }
+
+        static void Build(BuildPlayerOptions options, string label)
+        {
             var report = BuildPipeline.BuildPlayer(options);
-            Debug.Log($"[SniperDuel] Android build: {report.summary.result}, {report.summary.totalSize / (1024 * 1024)} MB -> {options.locationPathName}");
+            var s = report.summary;
+            Debug.Log($"[SniperDuel] {label} build: {s.result}, {s.totalErrors} errors, {s.totalSize / (1024 * 1024)} MB in {s.totalTime.TotalSeconds:0}s -> {options.locationPathName}");
+            if (Application.isBatchMode) EditorApplication.Exit(s.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
         }
 
         [MenuItem("Sniper Duel/Open Main Scene", priority = 40)]

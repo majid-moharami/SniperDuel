@@ -30,6 +30,13 @@ namespace SniperDuel.Rules
         {
             public PlayerState State;
             public Loadout Loadout;
+            public readonly MatchStats Stats = new MatchStats();
+        }
+
+        sealed class PendingFrag
+        {
+            public string UserId, TargetId;
+            public float At, X, Z;
         }
 
         readonly DuelConfig cfg;
@@ -38,6 +45,11 @@ namespace SniperDuel.Rules
         readonly List<Player> players = new List<Player>();
         readonly List<WallSpec> walls;
         readonly List<BarrelState> barrels;
+        readonly List<PropState> props;
+        PendingFrag frag;
+        float smokeLeft;
+        float shownX;               // defender pose the shooter last learned about
+        string shownStance = Stances.Standing;
         readonly List<WallImpactMsg> impactHistory = new List<WallImpactMsg>();
         readonly Dictionary<string, ChunkTransformMsg> settledChunks = new Dictionary<string, ChunkTransformMsg>();
         readonly Dictionary<string, ChunkTransformMsg> lastChunkTransform = new Dictionary<string, ChunkTransformMsg>();
@@ -60,7 +72,13 @@ namespace SniperDuel.Rules
         bool matchEnded;
 
         /// <summary>Reward policy hook (server: wallet + leaderboard). Default: offline practice coins only.</summary>
-        public Func<string, bool, Reward> RewardFor = (userId, won) => new Reward { Coins = won ? 40 : 10, Trophies = 0 };
+        public Func<string, bool, MatchStats, Reward> RewardFor = (userId, won, stats) => new Reward { Coins = won ? 40 : 10 };
+
+        public bool SuddenDeath => Round >= cfg.SuddenDeathRound;
+        public float SmokeLeft => smokeLeft;
+        public IReadOnlyList<PropState> Props => props;
+
+        int Scaled(double damage) => (int)Math.Floor(damage * (SuddenDeath ? cfg.SuddenDeathMultiplier : 1f) + 0.5); // Math.round semantics
 
         public DuelAuthority(DuelConfig config, IOutbox outbox, int seed, string arena = ArenaLayouts.DefaultArenaId)
         {
@@ -70,6 +88,7 @@ namespace SniperDuel.Rules
             arenaId = arena;
             walls = ArenaLayouts.Walls(arena);
             barrels = ArenaLayouts.Barrels(arena);
+            props = ArenaLayouts.Props(arena);
         }
 
         public PlayerState GetPlayer(string userId) => Find(userId)?.State;
@@ -83,6 +102,7 @@ namespace SniperDuel.Rules
             state.X = state.Side == 0 ? 0.5f : -0.5f;
             state.Stance = Stances.Standing;
             state.Connected = true;
+            state.Frags = state.Smokes = state.Medkits = cfg.GadgetCharges;
             players.Add(new Player { State = state, Loadout = loadout });
             if (players.Count == 2)
             {
@@ -110,6 +130,17 @@ namespace SniperDuel.Rules
                 if (matchEnded) return;
             }
 
+            if (frag != null && frag.At <= Clock)
+            {
+                DetonateFrag();
+                if (matchEnded) return;
+            }
+            if (smokeLeft > 0f && (State == MatchStates.AimingShootingPhase || State == MatchStates.ResolveShot))
+            {
+                smokeLeft = Math.Max(0f, smokeLeft - dt);
+                if (smokeLeft <= 0f) SendDefenderPosition(ShooterId); // the screen cleared: the shooter sees again
+            }
+
             switch (State)
             {
                 case MatchStates.RoundPrep:
@@ -132,14 +163,14 @@ namespace SniperDuel.Rules
                         AimTimeRemaining = cfg.AimingSeconds;
                         Enter(MatchStates.AimingShootingPhase, cfg.AimingSeconds);
                         // Blind hiding: the shooter now learns where the defender ended up.
-                        if (cfg.BlindHiding) SendDefenderPosition(ShooterId);
+                        if (cfg.BlindHiding && smokeLeft <= 0f) SendDefenderPosition(ShooterId);
                     }
                     break;
 
                 case MatchStates.AimingShootingPhase:
-                    AimTimeRemaining -= dt;
+                    AimTimeRemaining = Math.Max(0f, AimTimeRemaining - dt);
                     StateTimer = AimTimeRemaining;
-                    if (AimTimeRemaining <= 0f)
+                    if (AimTimeRemaining <= 0f && frag == null) // never swap with a grenade in the air
                     {
                         outbox.Send(OpCodes.TurnTimeout, new TurnTimeoutMsg { NextShooterId = DefenderId, NextState = MatchStates.HidingPhase });
                         SwapRoles();
@@ -148,7 +179,7 @@ namespace SniperDuel.Rules
 
                 case MatchStates.ResolveShot:
                     resolveElapsed += dt;
-                    if (pendingExplosions.Count > 0) break;
+                    if (pendingExplosions.Count > 0 || frag != null) break;
                     if (resolveElapsed < cfg.ResolveMinSeconds) break;
                     if (pendingChunks.Count > 0 && resolveElapsed < cfg.ChunkSettleMaxSeconds) break;
                     ForceSettlePendingChunks();
@@ -169,6 +200,7 @@ namespace SniperDuel.Rules
                 case OpCodes.PlayerMove: OnMove(sender, Wire.FromJson<PlayerMoveMsg>(json)); break;
                 case OpCodes.AimUpdate: OnAim(sender, Wire.FromJson<AimUpdateMsg>(json)); break;
                 case OpCodes.ShotFired: OnShot(sender, Wire.FromJson<ShotFiredMsg>(json)); break;
+                case OpCodes.UseGadget: OnGadget(sender, Wire.FromJson<UseGadgetMsg>(json)); break;
                 case OpCodes.ChunkTransform: OnChunkTransform(sender, Wire.FromJson<ChunkTransformMsg>(json)); break;
                 case OpCodes.ChunkSettled: OnChunkSettled(sender, Wire.FromJson<ChunkTransformMsg>(json)); break;
             }
@@ -181,6 +213,7 @@ namespace SniperDuel.Rules
             sender.State.X = Clamp(msg.X, -cfg.LaneHalfWidth, cfg.LaneHalfWidth);
             sender.State.Stance = msg.Stance == Stances.Crouching ? Stances.Crouching : Stances.Standing;
             if (State == MatchStates.HidingPhase && cfg.BlindHiding) return;
+            if (smokeLeft > 0f) return;
             SendDefenderPosition(ShooterId);
         }
 
@@ -205,6 +238,7 @@ namespace SniperDuel.Rules
             }
 
             ShotsLeft--;
+            sender.Stats.Shots++;
             resolveElapsed = 0f;
             Enter(MatchStates.ResolveShot, 0f, broadcast: false);
 
@@ -230,7 +264,11 @@ namespace SniperDuel.Rules
                     }
                     bool head = result.HitType == HitTypes.Head;
                     int dmg = weapon.DamageAt(sender.Loadout.WeaponLevel);
-                    if (head) dmg = (int)Math.Round(dmg * weapon.HeadshotMultiplier);
+                    if (head) dmg = (int)Math.Floor(dmg * (double)weapon.HeadshotMultiplier + 0.5);
+                    dmg = Scaled(dmg);
+                    sender.Stats.Hits++;
+                    if (head) sender.Stats.Headshots++;
+                    sender.Stats.Damage += Math.Min(dmg, defender.State.Hp);
                     defender.State.Hp = Math.Max(0, defender.State.Hp - dmg);
                     result.TargetId = DefenderId;
                     result.DamageDealt = dmg;
@@ -249,9 +287,18 @@ namespace SniperDuel.Rules
                     AddWallImpact(wall, msg.LocalHit[0], msg.LocalHit[1], weapon.HoleRadiusAt(sender.Loadout.WeaponLevel), true);
                     break;
 
+                case HitTypes.Prop:
+                    var prop = props.Find(p => p.PropId == msg.PropId);
+                    if (prop == null || prop.Broken) { result.HitType = HitTypes.Miss; break; }
+                    result.PropId = prop.PropId;
+                    FinishShotResult(result, defender);
+                    DamageProp(prop, Scaled(weapon.DamageAt(sender.Loadout.WeaponLevel)), sender);
+                    return;
+
                 case HitTypes.Barrel:
                     var barrel = barrels.Find(b => b.BarrelId == msg.BarrelId);
                     if (barrel == null || barrel.Exploded) { result.HitType = HitTypes.Miss; break; }
+                    sender.Stats.CoverBroken++;
                     // Send the shot result first so clients show the tracer before the blast.
                     FinishShotResult(result, defender);
                     Explode(barrel);
@@ -316,6 +363,102 @@ namespace SniperDuel.Rules
             return impact;
         }
 
+        // ---------------------------------------------------------------- gadgets & props
+
+        void OnGadget(Player sender, UseGadgetMsg msg)
+        {
+            if (msg == null) return;
+            string reason = null;
+            var s = sender.State;
+            bool shooter = s.UserId == ShooterId, defender = s.UserId == DefenderId;
+            bool defending = State == MatchStates.HidingPhase || State == MatchStates.AimingShootingPhase || State == MatchStates.ResolveShot;
+            switch (msg.Gadget)
+            {
+                case Gadgets.Frag:
+                    if (!shooter) reason = "wrong_role";
+                    else if (State != MatchStates.AimingShootingPhase) reason = "wrong_phase";
+                    else if (s.Frags <= 0 || frag != null) reason = "no_charge";
+                    break;
+                case Gadgets.Smoke:
+                    if (!defender) reason = "wrong_role";
+                    else if (!defending) reason = "wrong_phase";
+                    else if (s.Smokes <= 0) reason = "no_charge";
+                    break;
+                case Gadgets.Medkit:
+                    if (!defender) reason = "wrong_role";
+                    else if (!defending) reason = "wrong_phase";
+                    else if (s.Medkits <= 0) reason = "no_charge";
+                    else if (s.Hp >= s.MaxHp) reason = "full_health";
+                    break;
+                default: reason = "unknown_gadget"; break;
+            }
+            var ev = new GadgetEventMsg { UserId = s.UserId, Gadget = msg.Gadget, Stage = GadgetStages.Used, X = s.X, Z = SideZ(s.Side), Hp = s.Hp };
+            if (reason != null)
+            {
+                ev.Stage = GadgetStages.Denied;
+                ev.Reason = reason;
+                outbox.Send(OpCodes.GadgetEvent, ev, s.UserId);
+                return;
+            }
+            switch (msg.Gadget)
+            {
+                case Gadgets.Frag:
+                    s.Frags--;
+                    float x = float.IsNaN(msg.X) ? 0f : Round2(Clamp(msg.X, -cfg.LaneHalfWidth, cfg.LaneHalfWidth));
+                    frag = new PendingFrag { UserId = s.UserId, TargetId = DefenderId, At = Clock + cfg.FragFuseSeconds, X = x, Z = SideZ(Find(DefenderId).State.Side) };
+                    ev.X = frag.X; ev.Z = frag.Z; ev.Seconds = cfg.FragFuseSeconds;
+                    break;
+                case Gadgets.Smoke:
+                    s.Smokes--;
+                    smokeLeft = cfg.SmokeSeconds;
+                    ev.X = 0f; // a screen across the whole lane; the defender's position stays secret
+                    ev.Seconds = cfg.SmokeSeconds;
+                    break;
+                case Gadgets.Medkit:
+                    s.Medkits--;
+                    s.Hp = Math.Min(s.MaxHp, s.Hp + cfg.MedkitHeal);
+                    ev.X = 0f;
+                    ev.Hp = s.Hp;
+                    break;
+            }
+            outbox.Send(OpCodes.GadgetEvent, ev);
+            SendSync();
+        }
+
+        void DetonateFrag()
+        {
+            var f = frag;
+            frag = null;
+            var ev = new GadgetEventMsg { UserId = f.UserId, Gadget = Gadgets.Frag, Stage = GadgetStages.Detonated, X = f.X, Z = f.Z };
+            var target = Find(f.TargetId);
+            float d = Math.Abs(target.State.X - f.X);
+            if (d <= cfg.FragRadius)
+            {
+                int dmg = Scaled(Math.Max(5, Math.Floor(cfg.FragDamage * (1.0 - d / cfg.FragRadius) + 0.5)));
+                var thrower = Find(f.UserId);
+                if (thrower != null) thrower.Stats.Damage += Math.Min(dmg, target.State.Hp);
+                target.State.Hp = Math.Max(0, target.State.Hp - dmg);
+                ev.PlayerDamages.Add(new PlayerDamage { UserId = target.State.UserId, Damage = dmg, RemainingHp = target.State.Hp });
+            }
+            outbox.Send(OpCodes.GadgetEvent, ev);
+            SendSync();
+            CheckForKnockout();
+        }
+
+        void DamageProp(PropState prop, int damage, Player by)
+        {
+            if (prop.Broken || damage <= 0) return;
+            prop.Hp = Math.Max(0, prop.Hp - damage);
+            if (prop.Hp == 0)
+            {
+                prop.Broken = true;
+                if (by != null) by.Stats.CoverBroken++;
+            }
+            outbox.Send(OpCodes.PropState, new PropStateMsg { PropId = prop.PropId, Hp = prop.Hp, Broken = prop.Broken });
+        }
+
+        float SideZ(int side) => side == 0 ? -cfg.SideZ : cfg.SideZ;
+
         void Explode(BarrelState barrel)
         {
             barrel.Exploded = true;
@@ -359,6 +502,13 @@ namespace SniperDuel.Rules
             }
 
             outbox.Send(OpCodes.BarrelExplode, msg);
+            foreach (var prop in props)
+            {
+                if (prop.Broken) continue;
+                float px = prop.X - barrel.X, pz = prop.Z - barrel.Z;
+                double pd = Math.Sqrt(px * px + pz * pz);
+                if (pd <= barrel.BlastRadius) DamageProp(prop, (int)Math.Floor(cfg.PropBlastDamage * (1.0 - pd / barrel.BlastRadius) + 0.5), Find(ShooterId));
+            }
             CheckForKnockout();
         }
 
@@ -429,6 +579,9 @@ namespace SniperDuel.Rules
         {
             ShotsLeft = cfg.ShotsPerTurn;
             AimTimeRemaining = cfg.AimingSeconds;
+            // The new defender just stood at the firing line in plain sight, so this pose is no secret.
+            var d = Find(DefenderId);
+            if (d != null) { shownX = d.State.X; shownStance = d.State.Stance; }
             Enter(MatchStates.HidingPhase, cfg.HidingSeconds);
         }
 
@@ -446,6 +599,7 @@ namespace SniperDuel.Rules
             ShooterId = DefenderId;
             DefenderId = s;
             Round++;
+            smokeLeft = 0f;
             StartTurn();
         }
 
@@ -472,9 +626,14 @@ namespace SniperDuel.Rules
             matchEnded = true;
             WinnerId = winnerId;
             pendingExplosions.Clear();
+            frag = null;
             var over = new MatchOverMsg { WinnerId = winnerId, Reason = reason };
             foreach (var p in players)
-                over.Rewards[p.State.UserId] = RewardFor(p.State.UserId, p.State.UserId == winnerId);
+            {
+                var reward = RewardFor(p.State.UserId, p.State.UserId == winnerId, p.Stats) ?? new Reward();
+                reward.Stats = p.Stats;
+                over.Rewards[p.State.UserId] = reward;
+            }
             Enter(MatchStates.MatchEnd, 0f);
             outbox.Send(OpCodes.MatchOver, over);
         }
@@ -483,13 +642,15 @@ namespace SniperDuel.Rules
         {
             State = state;
             StateTimer = timer;
-            if (broadcast) outbox.Send(OpCodes.StateSync, BuildSync(false));
+            if (broadcast) SendSync();
         }
 
         void SendDefenderPosition(string to)
         {
             var d = Find(DefenderId);
             if (d == null || to == null) return;
+            shownX = d.State.X;
+            shownStance = d.State.Stance;
             outbox.Send(OpCodes.PlayerMove, new PlayerMoveMsg
             {
                 UserId = d.State.UserId,
@@ -500,9 +661,21 @@ namespace SniperDuel.Rules
             }, to);
         }
 
-        public void SendFullSync(string to) => outbox.Send(OpCodes.StateSync, BuildSync(true), to);
+        public void SendFullSync(string to) => outbox.Send(OpCodes.StateSync, BuildSync(true, to), to);
 
-        public StateSyncMsg BuildSync(bool full)
+        /// <summary>Everyone gets their own copy, because the shooter must not learn where a hidden defender is.</summary>
+        void SendSync()
+        {
+            foreach (var p in players) outbox.Send(OpCodes.StateSync, BuildSync(false, p.State.UserId), p.State.UserId);
+        }
+
+        /// <summary>True while the shooter must not learn the defender's position: blind hiding, or active smoke.</summary>
+        bool DefenderHidden =>
+            State == MatchStates.HidingPhase ? cfg.BlindHiding
+            : smokeLeft > 0f && (State == MatchStates.AimingShootingPhase || State == MatchStates.ResolveShot);
+
+        /// <param name="viewerId">Who receives it; null = nobody in particular (nothing masked).</param>
+        public StateSyncMsg BuildSync(bool full, string viewerId = null)
         {
             var msg = new StateSyncMsg
             {
@@ -515,11 +688,25 @@ namespace SniperDuel.Rules
                 Timer = State == MatchStates.AimingShootingPhase || State == MatchStates.ResolveShot ? AimTimeRemaining : Math.Max(0f, StateTimer),
                 ShotsLeft = ShotsLeft,
                 ArenaId = arenaId,
+                SuddenDeath = SuddenDeath,
+                SmokeLeft = smokeLeft,
             };
-            foreach (var p in players) msg.Players.Add(p.State);
+            bool masked = viewerId != null && viewerId == ShooterId && DefenderHidden;
+            foreach (var p in players)
+            {
+                if (masked && p.State.UserId == DefenderId)
+                {
+                    var hidden = p.State.Copy();
+                    hidden.X = shownX;
+                    hidden.Stance = shownStance;
+                    msg.Players.Add(hidden);
+                }
+                else msg.Players.Add(p.State);
+            }
             foreach (var b in barrels) msg.Barrels.Add(b);
             if (full)
             {
+                msg.Props = new List<PropState>(props);
                 msg.Walls = new List<WallSpec>(walls);
                 msg.ImpactHistory = new List<WallImpactMsg>(impactHistory);
                 msg.SettledChunks = new List<ChunkTransformMsg>(settledChunks.Values);

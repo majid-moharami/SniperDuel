@@ -19,6 +19,9 @@ namespace SniperDuel.Protocol
         public const long MatchOver = 11;     // Server -> Client
         public const long BotShot = 12;       // Server -> Client: a server-side bot fired this ray, please trace it
         public const long BotShotReport = 13; // Client -> Server: result of tracing a BotShot ray
+        public const long UseGadget = 14;     // Client -> Server
+        public const long GadgetEvent = 15;   // Server -> Client
+        public const long PropState = 16;     // Server -> Client
     }
 
     public static class MatchStates
@@ -37,8 +40,23 @@ namespace SniperDuel.Protocol
         public const string Head = "HEAD";
         public const string Wall = "WALL";
         public const string Barrel = "BARREL";
+        public const string Prop = "PROP";     // breakable prop with health
         public const string Cover = "COVER"; // settled chunk or other static cover: blocks, no damage
         public const string Miss = "MISS";
+    }
+
+    public static class Gadgets
+    {
+        public const string Frag = "FRAG";
+        public const string Smoke = "SMOKE";
+        public const string Medkit = "MEDKIT";
+    }
+
+    public static class GadgetStages
+    {
+        public const string Used = "USED";
+        public const string Detonated = "DETONATED";
+        public const string Denied = "DENIED";
     }
 
     public static class Stances

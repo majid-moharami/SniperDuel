@@ -14,12 +14,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: SniperDuel.Runtime::SniperDuel.Content.WeaponDefinition
   id: rifle_scout
   displayName: Scout
-  icon: {fileID: 0}
-  modelPrefab: {fileID: 0}
-  holdOffset: {x: 0.22, y: 1.35, z: 0.25}
-  holdEuler: {x: 0, y: 0, z: 0}
-  modelScale: 1
-  muzzleLocal: {x: 0, y: 0.05, z: 0.75}
-  fireSfx: {fileID: 0}
+  description: Balanced and dependable. A good head shot takes 60.
+  fireSound: shot_scout
   tracerColor: {r: 1, g: 0.85, b: 0.4, a: 1}
-  laserColor: {r: 1, g: 0.1, b: 0.1, a: 0.8}

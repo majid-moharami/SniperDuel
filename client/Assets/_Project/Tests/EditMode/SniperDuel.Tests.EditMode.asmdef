@@ -4,7 +4,9 @@
     "references": [
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
-        "SniperDuel.Core"
+        "SniperDuel.Core",
+        "SniperDuel.Runtime",
+        "SniperDuel.Editor"
     ],
     "includePlatforms": [
         "Editor"

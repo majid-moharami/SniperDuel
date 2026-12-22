@@ -17,13 +17,38 @@ interface Loadout {
 interface Inventory {
     unlockedWeapons: string[];
     weaponLevels: { [weaponId: string]: number };
-    unlockedSkins: string[];
+    unlockedHeroes: string[];
+    unlockedSkins: string[];                          // 'default', the skins of owned heroes, and skins bought alone
 }
 
 interface Stats {
     trophies: number;
+    bestTrophies: number;
     wins: number;
     matches: number;
+    winStreak: number;
+    dailyDay: number;                                 // UTC day of the last daily claim, 0 = never
+    dailyStreak: number;                              // position of that claim in the cycle, 1..7
+    missionDay: number;                               // UTC day the two maps below belong to
+    missionProgress: { [missionId: string]: number };
+    missionClaimed: { [missionId: string]: boolean };
+}
+
+interface PlayerData {
+    loadout: Loadout;
+    inventory: Inventory;
+    stats: Stats;
+    versions: { [key: string]: string };
+}
+
+interface MissionDto {
+    id: string;
+    metric: string;
+    target: number;
+    progress: number;
+    claimed: boolean;
+    coins: number;
+    gems: number;
 }
 
 interface ProfileDto {
@@ -31,76 +56,178 @@ interface ProfileDto {
     coins: number;
     gems: number;
     trophies: number;
+    bestTrophies: number;
     wins: number;
     matches: number;
+    winStreak: number;
     weaponId: string;
     characterId: string;
     skinId: string;
     unlockedWeapons: string[];
     weaponLevels: { [weaponId: string]: number };
+    unlockedHeroes: string[];
+    unlockedSkins: string[];
+    dailyDay: number;
+    dailyStreak: number;
+    day: number;
+    missions: MissionDto[];
 }
 
-function defaultLoadout(): Loadout {
-    return { weaponId: DEFAULT_WEAPON_ID, characterId: CHARACTERS[0], skinId: 'default' };
+interface LeaderboardEntry {
+    rank: number;
+    userId: string;
+    displayName: string;
+    score: number;
 }
 
-function defaultInventory(): Inventory {
-    const levels: { [id: string]: number } = {};
-    levels[DEFAULT_WEAPON_ID] = 0;
-    return { unlockedWeapons: [DEFAULT_WEAPON_ID], weaponLevels: levels, unlockedSkins: ['default'] };
-}
-
-function defaultStats(): Stats {
-    return { trophies: 0, wins: 0, matches: 0 };
-}
-
-function readPlayer(nk: nkruntime.Nakama, userId: string): { loadout: Loadout, inventory: Inventory, stats: Stats, versions: { [key: string]: string } } {
+function readPlayer(nk: nkruntime.Nakama, userId: string): PlayerData {
     const objects = nk.storageRead([
         { collection: STORAGE_COLLECTION, key: KEY_LOADOUT, userId: userId },
         { collection: STORAGE_COLLECTION, key: KEY_INVENTORY, userId: userId },
         { collection: STORAGE_COLLECTION, key: KEY_STATS, userId: userId },
     ]);
-    let loadout = defaultLoadout();
-    let inventory = defaultInventory();
-    let stats = defaultStats();
+    const stored: { [key: string]: any } = {};
     const versions: { [key: string]: string } = {};
     for (let i = 0; i < objects.length; i++) {
-        const o = objects[i];
-        versions[o.key] = o.version;
-        if (o.key === KEY_LOADOUT) loadout = o.value as Loadout;
-        else if (o.key === KEY_INVENTORY) inventory = o.value as Inventory;
-        else if (o.key === KEY_STATS) stats = o.value as Stats;
+        stored[objects[i].key] = objects[i].value;
+        versions[objects[i].key] = objects[i].version;
     }
-    if (!inventory.weaponLevels) inventory.weaponLevels = {};
-    if (!inventory.unlockedWeapons || inventory.unlockedWeapons.length === 0) inventory.unlockedWeapons = [DEFAULT_WEAPON_ID];
-    return { loadout: loadout, inventory: inventory, stats: stats, versions: versions };
+    const inventory = readInventory(stored[KEY_INVENTORY] || {});
+    return { loadout: readLoadout(stored[KEY_LOADOUT] || {}, inventory), inventory: inventory, stats: readStats(stored[KEY_STATS] || {}), versions: versions };
 }
 
-/** Clients may read their own objects; only the server writes (permissionWrite 0). */
-function writePlayer(nk: nkruntime.Nakama, userId: string, values: { loadout?: Loadout, inventory?: Inventory, stats?: Stats }) {
-    const writes: nkruntime.StorageWriteRequest[] = [];
-    if (values.loadout) writes.push({ collection: STORAGE_COLLECTION, key: KEY_LOADOUT, userId: userId, value: values.loadout, permissionRead: 1, permissionWrite: 0 });
-    if (values.inventory) writes.push({ collection: STORAGE_COLLECTION, key: KEY_INVENTORY, userId: userId, value: values.inventory, permissionRead: 1, permissionWrite: 0 });
-    if (values.stats) writes.push({ collection: STORAGE_COLLECTION, key: KEY_STATS, userId: userId, value: values.stats, permissionRead: 1, permissionWrite: 0 });
-    if (writes.length > 0) nk.storageWrite(writes);
+// The read* functions fill in whatever an older (or missing) stored object lacks, so they also define the defaults.
+
+function readInventory(s: Partial<Inventory>): Inventory {
+    const weapons = s.unlockedWeapons && s.unlockedWeapons.length > 0 ? s.unlockedWeapons.slice() : [DEFAULT_WEAPON_ID];
+    const levels: { [id: string]: number } = {};
+    for (let i = 0; i < weapons.length; i++) levels[weapons[i]] = (s.weaponLevels && s.weaponLevels[weapons[i]]) || 0;
+
+    const heroes = HERO_TIERS['starter'].heroes.slice();
+    const storedHeroes = s.unlockedHeroes || [];
+    for (let i = 0; i < storedHeroes.length; i++) if (heroTierOf(storedHeroes[i])) addUnique(heroes, storedHeroes[i]);
+
+    const skins = [DEFAULT_SKIN_ID].concat(heroes);   // owning a hero includes its skin
+    const storedSkins = s.unlockedSkins || [];
+    for (let i = 0; i < storedSkins.length; i++) if (heroTierOf(storedSkins[i])) addUnique(skins, storedSkins[i]);
+    return { unlockedWeapons: weapons, weaponLevels: levels, unlockedHeroes: heroes, unlockedSkins: skins };
+}
+
+function readLoadout(s: Partial<Loadout>, inventory: Inventory): Loadout {
+    const hero = heroIdOrDefault(s.characterId);
+    return {
+        weaponId: weaponOf(s.weaponId).id,
+        characterId: inventory.unlockedHeroes.indexOf(hero) >= 0 ? hero : DEFAULT_HERO_ID,
+        skinId: s.skinId && inventory.unlockedSkins.indexOf(s.skinId) >= 0 ? s.skinId : DEFAULT_SKIN_ID,
+    };
+}
+
+function readStats(s: Partial<Stats>): Stats {
+    const trophies = s.trophies || 0;
+    const today = utcDayNumber();
+    const progress: { [id: string]: number } = {};
+    const claimed: { [id: string]: boolean } = {};
+    const missions = missionsOfDay(today);
+    const current = s.missionDay === today;           // yesterday's progress and claims are dropped
+    for (let i = 0; i < missions.length; i++) {
+        const id = missions[i].id;
+        progress[id] = (current && s.missionProgress && s.missionProgress[id]) || 0;
+        claimed[id] = !!(current && s.missionClaimed && s.missionClaimed[id]);
+    }
+    return {
+        trophies: trophies, bestTrophies: Math.max(trophies, s.bestTrophies || 0), wins: s.wins || 0, matches: s.matches || 0,
+        winStreak: s.winStreak || 0, dailyDay: s.dailyDay || 0, dailyStreak: s.dailyStreak || 0,
+        missionDay: today, missionProgress: progress, missionClaimed: claimed,
+    };
+}
+
+interface PlayerChange {
+    loadout?: boolean;                                // which objects to write back
+    inventory?: boolean;
+    stats?: boolean;
+    wallet?: Price;                                   // signed amounts to add
+    metadata?: { [key: string]: any };                // wallet ledger entry
+}
+
+/**
+ * The only way player data changes. `change` checks the rules and edits the data it is given. The storage objects are
+ * then written with the versions that were read, and the wallet moves in the same transaction, so a racing request can
+ * neither pay twice nor lose an update: the loser re-reads and runs `change` again.
+ */
+function updatePlayer(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string, change: (p: PlayerData) => PlayerChange) {
+    let lastError = '';
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const p = readPlayer(nk, userId);
+        const c = change(p);
+        const writes: nkruntime.StorageWriteRequest[] = [];
+        if (c.loadout) writes.push(storageWriteOf(userId, KEY_LOADOUT, p.loadout, p.versions));
+        if (c.inventory) writes.push(storageWriteOf(userId, KEY_INVENTORY, p.inventory, p.versions));
+        if (c.stats) writes.push(storageWriteOf(userId, KEY_STATS, p.stats, p.versions));
+
+        const wallets: nkruntime.WalletUpdate[] = [];
+        if (c.wallet && (c.wallet.coins !== 0 || c.wallet.gems !== 0)) {
+            const has = readWallet(nk.accountGetId(userId));
+            if (has.coins + c.wallet.coins < 0) throw error('not enough coins', 9);
+            if (has.gems + c.wallet.gems < 0) throw error('not enough gems', 9);
+            const changeset: { [key: string]: number } = {};
+            if (c.wallet.coins !== 0) changeset['coins'] = c.wallet.coins;
+            if (c.wallet.gems !== 0) changeset['gems'] = c.wallet.gems;
+            wallets.push({ userId: userId, changeset: changeset, metadata: c.metadata });
+        }
+        try {
+            nk.multiUpdate(null, writes, null, wallets, true);
+            return;
+        } catch (e) {
+            lastError = String((e as any).message || e);
+        }
+    }
+    logger.error('Player update failed for %s: %s', userId, lastError);
+    throw error('could not save, try again', 10);
+}
+
+/** Clients may read their own objects; only the server writes (permissionWrite 0). Version '*' = must not exist yet. */
+function storageWriteOf(userId: string, key: string, value: { [key: string]: any }, versions: { [key: string]: string }): nkruntime.StorageWriteRequest {
+    return { collection: STORAGE_COLLECTION, key: key, userId: userId, value: value, version: versions[key] || '*', permissionRead: 1, permissionWrite: 0 };
+}
+
+function readWallet(account: nkruntime.Account): Price {
+    const wallet = (account.wallet || {}) as { [k: string]: number };
+    return { coins: wallet['coins'] || 0, gems: wallet['gems'] || 0 };
 }
 
 function buildProfile(nk: nkruntime.Nakama, userId: string): ProfileDto {
     const p = readPlayer(nk, userId);
     const account = nk.accountGetId(userId);
-    const wallet = (account.wallet || {}) as { [k: string]: number };
+    const wallet = readWallet(account);
+    const missions: MissionDto[] = [];
+    const defs = missionsOfDay(p.stats.missionDay);
+    for (let i = 0; i < defs.length; i++) {
+        const m = defs[i];
+        missions.push({
+            id: m.id, metric: m.metric, target: m.target, progress: p.stats.missionProgress[m.id], claimed: p.stats.missionClaimed[m.id],
+            coins: m.coins, gems: m.gems,
+        });
+    }
     return {
         displayName: account.user.displayName || account.user.username || 'Sniper',
-        coins: wallet['coins'] || 0,
-        gems: wallet['gems'] || 0,
+        coins: wallet.coins,
+        gems: wallet.gems,
         trophies: p.stats.trophies,
+        bestTrophies: p.stats.bestTrophies,
         wins: p.stats.wins,
         matches: p.stats.matches,
+        winStreak: p.stats.winStreak,
         weaponId: p.loadout.weaponId,
         characterId: p.loadout.characterId,
         skinId: p.loadout.skinId,
         unlockedWeapons: p.inventory.unlockedWeapons,
         weaponLevels: p.inventory.weaponLevels,
+        unlockedHeroes: p.inventory.unlockedHeroes,
+        unlockedSkins: p.inventory.unlockedSkins,
+        dailyDay: p.stats.dailyDay,
+        dailyStreak: p.stats.dailyStreak,
+        day: p.stats.missionDay,
+        missions: missions,
     };
 }
 
@@ -109,8 +236,10 @@ function buildProfile(nk: nkruntime.Nakama, userId: string): ProfileDto {
 function afterAuthenticateDevice(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, data: nkruntime.Session, _req: nkruntime.AuthenticateDeviceRequest) {
     if (!data.created) return;
     try {
-        nk.walletUpdate(ctx.userId!, { coins: REWARDS.starterCoins, gems: REWARDS.starterGems }, { reason: 'starter_grant' }, true);
-        writePlayer(nk, ctx.userId!, { loadout: defaultLoadout(), inventory: defaultInventory(), stats: defaultStats() });
+        updatePlayer(nk, logger, ctx.userId!, () => ({
+            loadout: true, inventory: true, stats: true,
+            wallet: { coins: REWARDS.starterCoins, gems: REWARDS.starterGems }, metadata: { reason: 'starter_grant' },
+        }));
         logger.info('Initialised new player %s', ctx.userId);
     } catch (e) {
         logger.error('Failed to initialise new player %s: %s', ctx.userId, String(e));
@@ -122,90 +251,210 @@ function rpcGetProfile(ctx: nkruntime.Context, _logger: nkruntime.Logger, nk: nk
     return JSON.stringify(buildProfile(nk, ctx.userId!));
 }
 
-function rpcEquipLoadout(ctx: nkruntime.Context, _logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+function rpcEquipLoadout(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
     requireUser(ctx);
     const req = parsePayload(payload) as Partial<Loadout>;
-    const p = readPlayer(nk, ctx.userId!);
-    if (req.weaponId) {
-        if (p.inventory.unlockedWeapons.indexOf(req.weaponId) < 0) throw error('weapon not unlocked', 9);
-        p.loadout.weaponId = req.weaponId;
-    }
-    if (req.characterId) {
-        if (CHARACTERS.indexOf(req.characterId) < 0) throw error('unknown character', 3);
-        p.loadout.characterId = req.characterId;
-    }
-    if (req.skinId) {
-        if (p.inventory.unlockedSkins.indexOf(req.skinId) < 0) throw error('skin not unlocked', 9);
-        p.loadout.skinId = req.skinId;
-    }
-    writePlayer(nk, ctx.userId!, { loadout: p.loadout });
+    updatePlayer(nk, logger, ctx.userId!, p => {
+        if (req.weaponId) {
+            if (p.inventory.unlockedWeapons.indexOf(req.weaponId) < 0) throw error('weapon not unlocked', 9);
+            p.loadout.weaponId = req.weaponId;
+        }
+        if (req.characterId) {
+            if (!heroTierOf(req.characterId)) throw error('unknown character', 3);
+            if (p.inventory.unlockedHeroes.indexOf(req.characterId) < 0) throw error('character not unlocked', 9);
+            p.loadout.characterId = req.characterId;
+        }
+        if (req.skinId) {
+            if (p.inventory.unlockedSkins.indexOf(req.skinId) < 0) throw error('skin not unlocked', 9);
+            p.loadout.skinId = req.skinId;
+        }
+        return { loadout: true };
+    });
     return JSON.stringify(buildProfile(nk, ctx.userId!));
 }
 
 function rpcBuyWeapon(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
     requireUser(ctx);
-    const req = parsePayload(payload) as { weaponId?: string };
-    const weapon = req.weaponId ? WEAPONS[req.weaponId] : undefined;
+    const weapon = findWeapon(parsePayload(payload)['weaponId']);
     if (!weapon) throw error('unknown weapon', 3);
-    const p = readPlayer(nk, ctx.userId!);
-    if (p.inventory.unlockedWeapons.indexOf(weapon.id) >= 0) throw error('already owned', 6);
-    try {
-        nk.walletUpdate(ctx.userId!, { coins: -weapon.price }, { reason: 'buy_weapon', weaponId: weapon.id }, true);
-    } catch (e) {
-        throw error('not enough coins', 9);
-    }
-    p.inventory.unlockedWeapons.push(weapon.id);
-    p.inventory.weaponLevels[weapon.id] = 0;
-    writePlayer(nk, ctx.userId!, { inventory: p.inventory });
+    updatePlayer(nk, logger, ctx.userId!, p => {
+        if (p.inventory.unlockedWeapons.indexOf(weapon.id) >= 0) throw error('already owned', 6);
+        p.inventory.unlockedWeapons.push(weapon.id);
+        p.inventory.weaponLevels[weapon.id] = 0;
+        return { inventory: true, wallet: costOf({ coins: weapon.price, gems: 0 }), metadata: { reason: 'buy_weapon', weaponId: weapon.id } };
+    });
     logger.info('%s bought %s', ctx.userId, weapon.id);
     return JSON.stringify(buildProfile(nk, ctx.userId!));
 }
 
 function rpcUpgradeWeapon(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
     requireUser(ctx);
-    const req = parsePayload(payload) as { weaponId?: string };
-    const weapon = req.weaponId ? WEAPONS[req.weaponId] : undefined;
+    const weapon = findWeapon(parsePayload(payload)['weaponId']);
     if (!weapon) throw error('unknown weapon', 3);
-    const p = readPlayer(nk, ctx.userId!);
-    if (p.inventory.unlockedWeapons.indexOf(weapon.id) < 0) throw error('weapon not unlocked', 9);
-    const level = p.inventory.weaponLevels[weapon.id] || 0;
-    if (level >= MAX_UPGRADE_LEVEL) throw error('max level', 9);
-    const cost = weapon.upgradeBaseCost * (level + 1);
-    try {
-        nk.walletUpdate(ctx.userId!, { coins: -cost }, { reason: 'upgrade_weapon', weaponId: weapon.id, level: level + 1 }, true);
-    } catch (e) {
-        throw error('not enough coins', 9);
-    }
-    p.inventory.weaponLevels[weapon.id] = level + 1;
-    writePlayer(nk, ctx.userId!, { inventory: p.inventory });
-    logger.info('%s upgraded %s to %d', ctx.userId, weapon.id, level + 1);
+    updatePlayer(nk, logger, ctx.userId!, p => {
+        if (p.inventory.unlockedWeapons.indexOf(weapon.id) < 0) throw error('weapon not unlocked', 9);
+        const level = p.inventory.weaponLevels[weapon.id] || 0;
+        if (level >= MAX_UPGRADE_LEVEL) throw error('max level', 9);
+        p.inventory.weaponLevels[weapon.id] = level + 1;
+        return {
+            inventory: true, wallet: costOf({ coins: weapon.upgradeBaseCost * (level + 1), gems: 0 }),
+            metadata: { reason: 'upgrade_weapon', weaponId: weapon.id, level: level + 1 },
+        };
+    });
+    logger.info('%s upgraded %s', ctx.userId, weapon.id);
     return JSON.stringify(buildProfile(nk, ctx.userId!));
 }
 
+function rpcBuyHero(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+    requireUser(ctx);
+    const id = parsePayload(payload)['characterId'] as string;
+    const tier = heroTierOf(id);
+    if (!tier) throw error('unknown character', 3);
+    updatePlayer(nk, logger, ctx.userId!, p => {
+        if (p.inventory.unlockedHeroes.indexOf(id) >= 0) throw error('already owned', 6);
+        p.inventory.unlockedHeroes.push(id);
+        addUnique(p.inventory.unlockedSkins, id);
+        return { inventory: true, wallet: costOf(tier.hero), metadata: { reason: 'buy_hero', characterId: id } };
+    });
+    logger.info('%s bought hero %s', ctx.userId, id);
+    return JSON.stringify(buildProfile(nk, ctx.userId!));
+}
+
+function rpcBuySkin(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+    requireUser(ctx);
+    const id = parsePayload(payload)['skinId'] as string;
+    const tier = heroTierOf(id);
+    if (!tier) throw error('unknown skin', 3);
+    updatePlayer(nk, logger, ctx.userId!, p => {
+        if (p.inventory.unlockedSkins.indexOf(id) >= 0) throw error('already owned', 6);
+        p.inventory.unlockedSkins.push(id);
+        return { inventory: true, wallet: costOf(tier.skin), metadata: { reason: 'buy_skin', skinId: id } };
+    });
+    logger.info('%s bought skin %s', ctx.userId, id);
+    return JSON.stringify(buildProfile(nk, ctx.userId!));
+}
+
+function rpcClaimDaily(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, _payload: string): string {
+    requireUser(ctx);
+    const today = utcDayNumber();
+    updatePlayer(nk, logger, ctx.userId!, p => {
+        if (p.stats.dailyDay >= today) throw error('already claimed', 9);
+        p.stats.dailyStreak = p.stats.dailyDay === today - 1 ? p.stats.dailyStreak % DAILY_REWARDS.length + 1 : 1;
+        p.stats.dailyDay = today;
+        return { stats: true, wallet: DAILY_REWARDS[p.stats.dailyStreak - 1], metadata: { reason: 'daily_reward', day: today } };
+    });
+    return JSON.stringify(buildProfile(nk, ctx.userId!));
+}
+
+function rpcClaimMission(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+    requireUser(ctx);
+    const id = parsePayload(payload)['missionId'];
+    updatePlayer(nk, logger, ctx.userId!, p => {
+        const missions = missionsOfDay(p.stats.missionDay);
+        for (let i = 0; i < missions.length; i++) {
+            const m = missions[i];
+            if (m.id !== id) continue;
+            if (p.stats.missionClaimed[m.id]) throw error('already claimed', 9);
+            if (p.stats.missionProgress[m.id] < m.target) throw error('mission not complete', 9);
+            p.stats.missionClaimed[m.id] = true;
+            return { stats: true, wallet: { coins: m.coins, gems: m.gems }, metadata: { reason: 'mission', missionId: m.id, day: p.stats.missionDay } };
+        }
+        throw error('not one of today\'s missions', 3);
+    });
+    return JSON.stringify(buildProfile(nk, ctx.userId!));
+}
+
+function rpcSetName(ctx: nkruntime.Context, _logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+    requireUser(ctx);
+    const name = String(parsePayload(payload)['displayName'] || '').trim();
+    if (!/^[A-Za-z0-9 _-]{3,16}$/.test(name)) throw error('name must be 3 to 16 letters, digits, spaces, _ or -', 3);
+    nk.accountUpdateId(ctx.userId!, null, name);
+    return JSON.stringify(buildProfile(nk, ctx.userId!));
+}
+
+function rpcGetLeaderboard(ctx: nkruntime.Context, _logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+    requireUser(ctx);
+    const board = parsePayload(payload)['board'];
+    if (board !== LEADERBOARD_TROPHIES && board !== LEADERBOARD_WEEKLY_WINS) throw error('unknown board', 3);
+    const list = nk.leaderboardRecordsList(board, [ctx.userId!], 50);
+    const records = list.records || [];
+    const ownRecords = list.ownerRecords || [];
+
+    // Records keep the name from when they were written; show the current one.
+    const ids: string[] = [];
+    for (let i = 0; i < records.length; i++) ids.push(records[i].ownerId);
+    if (ownRecords.length > 0) addUnique(ids, ownRecords[0].ownerId);
+    const names: { [userId: string]: string } = {};
+    const users = ids.length > 0 ? nk.usersGetId(ids) : [];
+    for (let i = 0; i < users.length; i++) names[users[i].userId] = users[i].displayName || users[i].username;
+
+    const toEntry = (r: nkruntime.LeaderboardRecord): LeaderboardEntry =>
+        ({ rank: Number(r.rank), userId: r.ownerId, displayName: names[r.ownerId] || r.username || 'Sniper', score: Number(r.score) });
+    const entries: LeaderboardEntry[] = [];
+    for (let i = 0; i < records.length; i++) entries.push(toEntry(records[i]));
+    return JSON.stringify({ entries: entries, own: ownRecords.length > 0 ? toEntry(ownRecords[0]) : null });
+}
+
 /** Grants rewards once per match, server-side only. Returns what was granted for the MATCH_OVER message. */
-function grantMatchRewards(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string, username: string, won: boolean, vsBot: boolean, matchId: string | undefined): Reward {
-    const r = vsBot ? (won ? REWARDS.botWin : REWARDS.botLoss) : (won ? REWARDS.pvpWin : REWARDS.pvpLoss);
+function grantMatchRewards(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string, username: string, won: boolean, vsBot: boolean, stats: MatchStats, matchId: string | undefined): Reward {
+    const base = vsBot ? (won ? REWARDS.botWin : REWARDS.botLoss) : (won ? REWARDS.pvpWin : REWARDS.pvpLoss);
+    let reward: Reward = { coins: 0, gems: 0, trophies: 0, streak: 0, stats: stats };
+    let trophies = 0;
     try {
-        const p = readPlayer(nk, userId);
-        const trophyDelta = Math.max(-p.stats.trophies, r.trophies);
-        p.stats.trophies += trophyDelta;
-        p.stats.matches += 1;
-        if (won) p.stats.wins += 1;
-        writePlayer(nk, userId, { stats: p.stats });
-        if (r.coins > 0) nk.walletUpdate(userId, { coins: r.coins }, { reason: 'match_reward', matchId: matchId, won: won }, true);
-        nk.leaderboardRecordWrite(LEADERBOARD_TROPHIES, userId, username, p.stats.trophies, 0, undefined, nkruntime.OverrideOperator.SET);
-        if (won) nk.leaderboardRecordWrite(LEADERBOARD_WEEKLY_WINS, userId, username, 1, 0, undefined, nkruntime.OverrideOperator.INCREMENTAL);
-        return { coins: r.coins, trophies: trophyDelta };
+        updatePlayer(nk, logger, userId, p => {
+            const s = p.stats;
+            const trophyDelta = Math.max(-s.trophies, base.trophies);
+            s.trophies += trophyDelta;
+            s.matches += 1;
+            if (won) s.wins += 1;
+            s.winStreak = won ? s.winStreak + 1 : 0;
+            const gems = leagueGems(s.bestTrophies, s.trophies);
+            s.bestTrophies = Math.max(s.bestTrophies, s.trophies);
+            addMissionProgress(s, stats, won);
+
+            const bonus = won ? Math.min(REWARDS.winStreakBonusMax, REWARDS.winStreakBonus * (s.winStreak - 1)) : 0;
+            const coins = Math.round(base.coins * (1 + bonus)) + REWARDS.coinsPerHeadshot * stats.headshots;
+            reward = { coins: coins, gems: gems, trophies: trophyDelta, streak: s.winStreak, stats: stats };
+            trophies = s.trophies;
+            return { stats: true, wallet: { coins: coins, gems: gems }, metadata: { reason: 'match_reward', matchId: matchId, won: won } };
+        });
     } catch (e) {
-        logger.error('Reward grant failed for %s: %s', userId, String(e));
-        return { coins: 0, trophies: 0 };
+        logger.error('Reward grant failed for %s: %s', userId, String((e as any).message || e));
+        return { coins: 0, gems: 0, trophies: 0, streak: 0, stats: stats };
+    }
+    try {
+        nk.leaderboardRecordWrite(LEADERBOARD_TROPHIES, userId, username, trophies, 0, undefined, nkruntime.OverrideOperator.SET);
+        if (won) nk.leaderboardRecordWrite(LEADERBOARD_WEEKLY_WINS, userId, username, 1, 0, undefined, nkruntime.OverrideOperator.INCREMENTAL);
+    } catch (e) {
+        logger.error('Leaderboard write failed for %s: %s', userId, String(e));
+    }
+    return reward;
+}
+
+/** Gems for every league first reached by going from `best` to `trophies`. */
+function leagueGems(best: number, trophies: number): number {
+    let gems = 0;
+    for (let i = 0; i < LEAGUES.length; i++) if (LEAGUES[i].trophies > best && LEAGUES[i].trophies <= trophies) gems += LEAGUES[i].gems;
+    return gems;
+}
+
+function addMissionProgress(s: Stats, match: MatchStats, won: boolean) {
+    const gained: { [metric in MissionMetric]: number } = {
+        matches: 1, wins: won ? 1 : 0, headshots: match.headshots, coverBroken: match.coverBroken, damage: match.damage, hits: match.hits,
+    };
+    const missions = missionsOfDay(s.missionDay);
+    for (let i = 0; i < missions.length; i++) {
+        const m = missions[i];
+        s.missionProgress[m.id] = Math.min(m.target, s.missionProgress[m.id] + gained[m.metric]);
     }
 }
 
-function loadLoadoutForMatch(nk: nkruntime.Nakama, userId: string): { loadout: Loadout, weaponLevel: number, trophies: number } {
+function loadLoadoutForMatch(nk: nkruntime.Nakama, userId: string): { loadout: Loadout, weaponLevel: number, trophies: number, displayName: string } {
     const p = readPlayer(nk, userId);
-    const weaponId = WEAPONS[p.loadout.weaponId] ? p.loadout.weaponId : DEFAULT_WEAPON_ID;
-    return { loadout: p.loadout, weaponLevel: p.inventory.weaponLevels[weaponId] || 0, trophies: p.stats.trophies };
+    return {
+        loadout: p.loadout, weaponLevel: p.inventory.weaponLevels[p.loadout.weaponId] || 0, trophies: p.stats.trophies,
+        displayName: nk.accountGetId(userId).user.displayName,
+    };
 }
 
 function createLeaderboards(nk: nkruntime.Nakama, logger: nkruntime.Logger) {
@@ -219,13 +468,24 @@ function createLeaderboards(nk: nkruntime.Nakama, logger: nkruntime.Logger) {
 
 // ------------------------------------------------------------------------- helpers
 
+function addUnique(list: string[], value: string) {
+    if (list.indexOf(value) < 0) list.push(value);
+}
+
+function costOf(price: Price): Price {
+    return { coins: 0 - price.coins, gems: 0 - price.gems };
+}
+
 function requireUser(ctx: nkruntime.Context) {
     if (!ctx.userId) throw error('authentication required', 16);
 }
 
 function parsePayload(payload: string): { [key: string]: any } {
     if (!payload) return {};
-    try { return JSON.parse(payload); } catch (e) { throw error('invalid JSON payload', 3); }
+    let parsed: any = null;
+    try { parsed = JSON.parse(payload); } catch (e) { /* rejected below */ }
+    if (!parsed || typeof parsed !== 'object') throw error('invalid JSON payload', 3);
+    return parsed;
 }
 
 /** Nakama maps {message, code} to a gRPC status (3 invalid arg, 6 exists, 9 failed precondition, 16 unauthenticated). */

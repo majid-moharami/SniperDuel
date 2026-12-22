@@ -15,6 +15,9 @@ const OpCode = {
     MATCH_OVER: 11,
     BOT_SHOT: 12,
     BOT_SHOT_REPORT: 13,
+    USE_GADGET: 14,
+    GADGET_EVENT: 15,
+    PROP_STATE: 16,
 };
 
 const Phase = {
@@ -31,8 +34,21 @@ const HitType = {
     HEAD: 'HEAD',
     WALL: 'WALL',
     BARREL: 'BARREL',
+    PROP: 'PROP',
     COVER: 'COVER',
     MISS: 'MISS',
+};
+
+const Gadget = {
+    FRAG: 'FRAG',
+    SMOKE: 'SMOKE',
+    MEDKIT: 'MEDKIT',
+};
+
+const GadgetStage = {
+    USED: 'USED',
+    DETONATED: 'DETONATED',
+    DENIED: 'DENIED',
 };
 
 const Stance = {
@@ -54,6 +70,39 @@ interface PlayerStateMsg {
     isBot: boolean;
     connected: boolean;
     trophies: number;
+    frags: number;      // gadget charges left
+    smokes: number;
+    medkits: number;
+}
+
+interface PropState {
+    propId: string;
+    kind: string;
+    side: number;
+    x: number;
+    z: number;
+    yaw: number;
+    hp: number;
+    maxHp: number;
+    broken: boolean;
+}
+
+interface PropStateMsg {
+    propId: string;
+    hp: number;
+    broken: boolean;
+}
+
+interface GadgetEventMsg {
+    userId: string;
+    gadget: string;
+    stage: string;
+    x: number;
+    z: number;
+    seconds: number;    // fuse or smoke time
+    playerDamages: PlayerDamage[];
+    hp: number;         // the user's HP
+    reason?: string;    // DENIED only
 }
 
 interface BarrelState {
@@ -98,6 +147,7 @@ interface ShotFiredMsg {
     targetId?: string;
     wallId?: string;
     barrelId?: string;
+    propId?: string;
     localHit?: number[];
     worldHit?: number[];
     origin?: number[];
@@ -109,6 +159,7 @@ interface ShotResultMsg {
     valid: boolean;
     hitType?: string;
     targetId?: string;
+    propId?: string;
     damageDealt?: number;
     remainingHp?: number;
     isHeadshot?: boolean;
@@ -133,7 +184,18 @@ interface BarrelExplodeMsg {
     playerDamages: PlayerDamage[];
 }
 
+interface MatchStats {
+    shots: number;
+    hits: number;
+    headshots: number;
+    damage: number;
+    coverBroken: number;
+}
+
 interface Reward {
     coins: number;
+    gems: number;
     trophies: number;
+    streak: number;
+    stats: MatchStats;
 }

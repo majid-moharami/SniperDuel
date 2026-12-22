@@ -8,7 +8,7 @@ namespace SniperDuel.Gameplay
     /// </summary>
     public sealed class CameraRig : MonoBehaviour
     {
-        public enum View { Cover, Scope, Overview }
+        public enum View { Cover, Scope, Overview, Free }
 
         public Camera Camera { get; private set; }
         public View CurrentView { get; private set; } = View.Overview;
@@ -32,8 +32,8 @@ namespace SniperDuel.Gameplay
             if (rig == null) rig = go.AddComponent<CameraRig>();
             rig.Camera = go.GetComponent<Camera>();
             rig.Camera.nearClipPlane = 0.05f;
-            rig.Camera.farClipPlane = 200f;
-            rig.Camera.clearFlags = CameraClearFlags.SolidColor;
+            rig.Camera.farClipPlane = 320f;
+            rig.Camera.clearFlags = CameraClearFlags.Skybox;
             rig.Camera.backgroundColor = new Color(0.55f, 0.7f, 0.85f);
             return rig;
         }
@@ -43,8 +43,9 @@ namespace SniperDuel.Gameplay
             CurrentView = View.Cover;
             Vector3 f = self.Facing;
             Vector3 basePos = self.transform.position;
-            desiredPos = new Vector3(basePos.x * 0.6f, 2.6f, basePos.z) - f * 4.2f;
-            Vector3 look = new Vector3(basePos.x * 0.4f, 1.1f, basePos.z) + f * 6f;
+            // Portrait screens are narrow: keep the character near the centre line, slightly below middle.
+            desiredPos = new Vector3(basePos.x * 0.9f, 3.0f, basePos.z) - f * 4.8f;
+            Vector3 look = new Vector3(basePos.x * 0.75f, 0.9f, basePos.z) + f * 7f;
             desiredRot = Quaternion.LookRotation(look - desiredPos);
             TargetFov = 58f;
         }
@@ -66,6 +67,15 @@ namespace SniperDuel.Gameplay
             desiredRot = aim;
             TargetFov = fov;
             snapTimer = 0.05f; // scope follows aim exactly
+        }
+
+        /// <summary>Menu and cutscene framing.</summary>
+        public void Frame(Vector3 from, Vector3 lookAt, float fov)
+        {
+            CurrentView = View.Free;
+            desiredPos = from;
+            desiredRot = Quaternion.LookRotation(lookAt - from);
+            TargetFov = fov;
         }
 
         void LateUpdate()

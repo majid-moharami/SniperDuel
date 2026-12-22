@@ -6,44 +6,35 @@ using UnityEngine;
 namespace SniperDuel.Gameplay
 {
     /// <summary>
-    /// Visual + hitboxes for one player. Uses the CharacterDefinition prefab when assigned, otherwise a
-    /// placeholder. Hitboxes are generated from the definition so they stay consistent across models.
+    /// A duelist in the arena: hero model, shared hitboxes, movement along the lane and the clips that go with it.
+    /// Gameplay owns the position (server-synced lane x); clips never move the character.
     /// </summary>
     public sealed class CharacterAvatar : MonoBehaviour
     {
+        const float RunClipSpeed = 2.28f, CrouchClipSpeed = 0.54f; // metres per second the clips were made for
+
         public string UserId { get; private set; }
         public int Side { get; private set; }
         public bool Crouched { get; private set; }
         public bool AtFiringStep { get; private set; }
         public CharacterDefinition Definition { get; private set; }
         public WeaponDefinition Weapon { get; private set; }
+        public HeroModel Hero { get; private set; }
 
+        GameContent content;
         Transform visualRoot;
-        Transform weaponRoot;
-        Vector3 muzzleLocal;
-        Animator animator;
         CapsuleCollider bodyBox;
         SphereCollider headBox;
-        float targetX;
-        float crouchBlend;
-        float speed;
+        float targetX, crouchBlend, strafe;
         float sideZ, firingZ;
-        bool dead;
+        bool dead, visible = true;
 
         public Vector3 Facing => Side == 0 ? Vector3.forward : Vector3.back;
         public float CurrentHeight => Mathf.Lerp(Definition.standHeight, Definition.crouchHeight, crouchBlend);
         public Vector3 EyePosition => transform.position + Vector3.up * (Definition.eyeHeight - (Definition.standHeight - CurrentHeight));
         public Vector3 HeadPosition => headBox.transform.TransformPoint(headBox.center);
         public Vector3 ChestPosition => transform.position + Vector3.up * CurrentHeight * 0.6f;
-
-        public Vector3 MuzzlePosition
-        {
-            get
-            {
-                if (weaponRoot == null) return EyePosition + Facing * 0.6f;
-                return weaponRoot.TransformPoint(muzzleLocal);
-            }
-        }
+        public Vector3 MuzzlePosition => Hero != null && Hero.isActiveAndEnabled ? Hero.muzzle.position : EyePosition + Facing * 0.8f + Vector3.down * 0.15f;
 
         public static CharacterAvatar Create(PlayerState state, GameContent content, float sideZ, float firingZ)
         {
@@ -51,107 +42,57 @@ namespace SniperDuel.Gameplay
             var avatar = go.AddComponent<CharacterAvatar>();
             avatar.UserId = state.UserId;
             avatar.Side = state.Side;
+            avatar.content = content;
             avatar.sideZ = sideZ;
             avatar.firingZ = firingZ;
-            avatar.Definition = content.GetCharacter(state.CharacterId);
+            avatar.Definition = content.Body;
             avatar.Weapon = content.GetWeapon(state.WeaponId);
             go.transform.SetPositionAndRotation(new Vector3(state.X, 0f, state.Side == 0 ? -sideZ : sideZ), Quaternion.LookRotation(avatar.Facing));
             avatar.targetX = state.X;
-            avatar.BuildVisual(content, state.SkinId);
+            avatar.BuildVisual(state);
             avatar.BuildHitboxes();
             avatar.SetStance(state.Stance == Stances.Crouching, true);
             return avatar;
         }
 
-        void BuildVisual(GameContent content, string skinId)
+        void BuildVisual(PlayerState state)
         {
-            var def = Definition;
-            var skin = def.GetSkin(skinId);
-            muzzleLocal = Weapon.muzzleLocal;
-            if (def.modelPrefab != null)
+            var prefab = HeroLibrary.Prefab(state.CharacterId);
+            if (prefab == null)
             {
-                var model = Instantiate(def.modelPrefab, transform);
-                model.name = "Model";
-                model.transform.localPosition = def.modelOffset;
-                model.transform.localRotation = Quaternion.Euler(def.modelEuler);
-                model.transform.localScale = Vector3.one * def.modelScale;
-                SetLayerRecursive(model, Layers.Character);
-                foreach (var c in model.GetComponentsInChildren<Collider>()) Destroy(c);
-                if (skin.materials != null && skin.materials.Length > 0)
-                {
-                    var renderers = model.GetComponentsInChildren<Renderer>();
-                    for (int i = 0; i < renderers.Length && i < skin.materials.Length; i++)
-                        if (skin.materials[i] != null) renderers[i].sharedMaterial = skin.materials[i];
-                }
-                animator = model.GetComponentInChildren<Animator>();
-                visualRoot = model.transform;
+                visualRoot = BuildPlaceholder();
+                return;
             }
-            else
-            {
-                visualRoot = BuildPlaceholder(content, skin.tint);
-            }
-
-            // Weapon
-            Transform socket = transform;
-            if (!string.IsNullOrEmpty(def.weaponSocket))
-            {
-                var found = FindDeep(visualRoot, def.weaponSocket);
-                if (found != null) socket = found;
-            }
-            if (Weapon.modelPrefab != null)
-            {
-                var w = Instantiate(Weapon.modelPrefab, socket);
-                w.name = "Weapon";
-                foreach (var c in w.GetComponentsInChildren<Collider>()) Destroy(c);
-                SetLayerRecursive(w, Layers.Character);
-                weaponRoot = w.transform;
-            }
-            else
-            {
-                var w = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                w.name = "Weapon(Placeholder)";
-                Destroy(w.GetComponent<Collider>());
-                w.layer = Layers.Character;
-                w.transform.SetParent(socket, false);
-                w.transform.localScale = new Vector3(0.07f, 0.09f, 1.1f);
-                w.GetComponent<Renderer>().sharedMaterial = MaterialFactory.Lit(new Color(0.12f, 0.12f, 0.12f), content.placeholderMaterial);
-                // muzzleLocal is in the weapon's local space; for the unit cube the front face is z = 0.5.
-                muzzleLocal = new Vector3(0f, 0f, 0.5f);
-                weaponRoot = w.transform;
-            }
-            if (socket == transform)
-            {
-                weaponRoot.localPosition = Weapon.holdOffset;
-                weaponRoot.localRotation = Quaternion.Euler(Weapon.holdEuler);
-            }
-            if (Weapon.modelPrefab != null) weaponRoot.localScale = Vector3.one * Weapon.modelScale;
+            var model = Instantiate(prefab, transform);
+            model.name = "Model";
+            SetLayerRecursive(model, Layers.Character);
+            visualRoot = model.transform;
+            Hero = model.GetComponent<HeroModel>();
+            Hero.SetRifleSkin(content.GetRifleSkin(state.SkinId, state.CharacterId));
+            Hero.AnimEvent += OnAnimEvent;
         }
 
-        Transform BuildPlaceholder(GameContent content, Color tint)
+        Transform BuildPlaceholder()
         {
             var root = new GameObject("Model(Placeholder)").transform;
             root.SetParent(transform, false);
-            var mat = MaterialFactory.Lit(tint, content.placeholderMaterial);
-            var skinMat = MaterialFactory.Lit(new Color(0.93f, 0.76f, 0.6f), content.placeholderMaterial);
-
-            var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            body.name = "Body";
-            Destroy(body.GetComponent<Collider>());
-            body.layer = Layers.Character;
-            body.transform.SetParent(root, false);
-            body.transform.localScale = new Vector3(0.55f, 0.75f, 0.4f);
-            body.transform.localPosition = new Vector3(0f, 0.75f, 0f);
-            body.GetComponent<Renderer>().sharedMaterial = mat;
-
-            var head = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            head.name = "Head";
-            Destroy(head.GetComponent<Collider>());
-            head.layer = Layers.Character;
-            head.transform.SetParent(root, false);
-            head.transform.localScale = Vector3.one * 0.3f;
-            head.transform.localPosition = new Vector3(0f, 1.62f, 0f);
-            head.GetComponent<Renderer>().sharedMaterial = skinMat;
+            var cloth = MaterialFactory.Lit(Side == 0 ? new Color(0.25f, 0.55f, 0.9f) : new Color(0.85f, 0.35f, 0.2f), content.placeholderMaterial);
+            var dark = MaterialFactory.Lit(new Color(0.12f, 0.12f, 0.12f), content.placeholderMaterial);
+            Part(PrimitiveType.Capsule, root, new Vector3(0f, 0.75f, 0f), new Vector3(0.55f, 0.75f, 0.4f), cloth);
+            Part(PrimitiveType.Sphere, root, new Vector3(0f, 1.62f, 0f), Vector3.one * 0.3f, cloth);
+            Part(PrimitiveType.Cube, root, new Vector3(0.22f, 1.35f, 0.35f), new Vector3(0.07f, 0.09f, 1.1f), dark);
             return root;
+        }
+
+        static void Part(PrimitiveType type, Transform root, Vector3 pos, Vector3 scale, Material mat)
+        {
+            var go = GameObject.CreatePrimitive(type);
+            Destroy(go.GetComponent<Collider>());
+            go.layer = Layers.Character;
+            go.transform.SetParent(root, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale;
+            go.GetComponent<Renderer>().sharedMaterial = mat;
         }
 
         void BuildHitboxes()
@@ -205,88 +146,119 @@ namespace SniperDuel.Gameplay
         {
             Crouched = crouch;
             if (instant) crouchBlend = crouch ? 1f : 0f;
-            if (animator != null && !string.IsNullOrEmpty(Definition.crouchParam)) SafeSetBool(Definition.crouchParam, crouch);
         }
 
         /// <summary>The shooter steps out in front of their own cover to fire.</summary>
         public void SetFiringStep(bool atStep)
         {
             AtFiringStep = atStep;
-            if (animator != null && !string.IsNullOrEmpty(Definition.aimParam)) SafeSetBool(Definition.aimParam, atStep);
+            if (!atStep && Hero != null) Hero.Aim(Facing, 0f);
         }
 
-        public void SetVisible(bool visible)
+        public void SetVisible(bool value)
         {
-            if (visualRoot != null) visualRoot.gameObject.SetActive(visible);
-            if (weaponRoot != null) weaponRoot.gameObject.SetActive(visible);
+            if (visible == value) return;
+            visible = value;
+            if (visualRoot != null) visualRoot.gameObject.SetActive(value);
         }
 
         public void PlayFire()
         {
-            if (animator != null && !string.IsNullOrEmpty(Definition.fireTrigger)) SafeSetTrigger(Definition.fireTrigger);
+            if (Hero == null || !visible) return;
+            Hero.PlayOnce(Crouched ? "Fire_Crouch" : "Fire_Stand", 0f);
         }
 
-        public void PlayHit()
+        public void PlayHit(bool headHit = false)
         {
-            if (animator != null && !string.IsNullOrEmpty(Definition.hitTrigger)) SafeSetTrigger(Definition.hitTrigger);
+            if (Hero == null || dead || !visible) return;
+            Hero.PlayOnce(Crouched ? "Hit_Crouch" : headHit ? "Hit_Head" : Random.value < 0.5f ? "Hit_Chest" : Random.value < 0.5f ? "Hit_ShoulderL" : "Hit_ShoulderR", 0.05f);
+            Hero.SetExpression("Pain", 80f);
+            CancelInvoke(nameof(RelaxFace));
+            Invoke(nameof(RelaxFace), 0.9f);
         }
 
-        public void PlayDeath()
+        void RelaxFace() { if (Hero != null && !dead) Hero.SetExpression("Pain", 0f); }
+
+        public void PlayThrow() { if (Hero != null && visible) Hero.PlayOnce("Grenade_Throw", 0.1f); }
+        public void PlayHeal() { if (Hero != null && visible) Hero.PlayOnce("Heal", 0.12f); }
+
+        public void PlayDeath(bool headHit, bool blast)
         {
+            if (dead) return;
             dead = true;
-            if (animator != null && !string.IsNullOrEmpty(Definition.deadParam)) SafeSetBool(Definition.deadParam, true);
+            SetVisible(true);
+            if (Hero != null)
+            {
+                Hero.PlayOnce(headHit ? "Death_Headshot" : Crouched ? "Death_Crouch" : blast ? "Death_Forward" : "Death_Back", 0.06f, true);
+                Hero.SetExpression("Pain", 90f);
+            }
             else if (visualRoot != null) visualRoot.localRotation = Quaternion.Euler(-80f, 0f, 0f);
+        }
+
+        public void PlayVictory()
+        {
+            if (Hero == null || dead) return;
+            SetVisible(true);
+            Hero.Aim(Facing, 0f);
+            Hero.PlayOnce(Random.value < 0.5f ? "Victory" : "Victory_Cool", 0.2f, true);
+            Hero.SetExpression("Smile", 60f);
+        }
+
+        void OnAnimEvent(string name)
+        {
+            var fx = Fx.Instance;
+            if (fx == null || !visible) return;
+            switch (name)
+            {
+                case "FootL":
+                case "FootR": fx.Footstep(transform.position); break;
+                case "EjectCasing": fx.Casing(MuzzlePosition - (Hero != null ? Hero.muzzle.forward : Facing) * 0.75f, transform.right); Sfx.Play("bolt", 0.5f, transform.position); break;
+                case "BodyDown": fx.Dust(transform.position); Sfx.Play("impact_body", 0.6f, transform.position); break;
+            }
         }
 
         void Update()
         {
             float dt = Time.deltaTime;
             var p = transform.position;
-            float targetZ = Side == 0 ? -(AtFiringStep ? firingZ : sideZ) : (AtFiringStep ? firingZ : sideZ);
+            float targetZ = (AtFiringStep ? firingZ : sideZ) * (Side == 0 ? -1f : 1f);
             float nx = Mathf.MoveTowards(p.x, targetX, 6f * dt);
             float nz = Mathf.MoveTowards(p.z, targetZ, 9f * dt);
-            speed = Mathf.Abs(nx - p.x) / Mathf.Max(dt, 0.0001f);
+            float vx = (nx - p.x) / Mathf.Max(dt, 0.0001f) * (Side == 0 ? 1f : -1f);
+            float vz = (nz - p.z) / Mathf.Max(dt, 0.0001f) * (Side == 0 ? 1f : -1f);
+            strafe = Mathf.Lerp(strafe, vx, 1f - Mathf.Exp(-14f * dt));
             transform.position = new Vector3(nx, p.y, nz);
             crouchBlend = Mathf.MoveTowards(crouchBlend, Crouched ? 1f : 0f, dt * 6f);
-            if (visualRoot != null && animator == null && !dead)
-                visualRoot.localScale = new Vector3(1f, CurrentHeight / Definition.standHeight, 1f);
             UpdateHitboxes();
-            if (animator != null && !string.IsNullOrEmpty(Definition.speedParam)) SafeSetFloat(Definition.speedParam, speed);
+            if (Hero != null) UpdateClip(vz);
+            else if (visualRoot != null && !dead) visualRoot.localScale = new Vector3(1f, CurrentHeight / Definition.standHeight, 1f);
         }
 
-        /// <summary>Aim the weapon visual along a direction (shooter + remote laser).</summary>
+        void UpdateClip(float forward)
+        {
+            if (dead) return;
+            float side = Mathf.Abs(strafe);
+            if (Mathf.Abs(forward) > 0.5f) Hero.SetBase(forward > 0f ? "Run_F" : "Run_B", 0.1f, 1.6f);
+            else if (AtFiringStep) Hero.SetBase("Aim_Idle", 0.12f);
+            else if (Crouched)
+            {
+                if (side > 0.15f) Hero.SetBase(strafe > 0f ? "CrouchWalk_R" : "CrouchWalk_L", 0.15f, Mathf.Clamp(side / CrouchClipSpeed, 0.6f, 3f));
+                else Hero.SetBase("Crouch_Idle", 0.2f);
+            }
+            else if (side > 0.2f) Hero.SetBase(strafe > 0f ? "Run_R" : "Run_L", 0.12f, Mathf.Clamp(side / RunClipSpeed, 0.5f, 2.2f));
+            else Hero.SetBase("Idle_Ready", 0.18f);
+        }
+
+        /// <summary>Points the rifle along a direction (shooter and remote laser).</summary>
         public void AimWeapon(Vector3 worldDir)
         {
-            if (weaponRoot == null || weaponRoot.parent != transform || worldDir.sqrMagnitude < 0.0001f) return;
-            weaponRoot.rotation = Quaternion.LookRotation(worldDir) * Quaternion.Euler(Weapon.holdEuler);
-        }
-
-        void SafeSetBool(string p, bool v) { if (HasParam(p)) animator.SetBool(p, v); }
-        void SafeSetFloat(string p, float v) { if (HasParam(p)) animator.SetFloat(p, v); }
-        void SafeSetTrigger(string p) { if (HasParam(p)) animator.SetTrigger(p); }
-
-        bool HasParam(string name)
-        {
-            if (animator.runtimeAnimatorController == null) return false;
-            foreach (var p in animator.parameters) if (p.name == name) return true;
-            return false;
+            if (Hero != null) Hero.Aim(worldDir, AtFiringStep ? 1f : 0f);
         }
 
         static void SetLayerRecursive(GameObject go, int layer)
         {
             go.layer = layer;
             foreach (Transform t in go.transform) SetLayerRecursive(t.gameObject, layer);
-        }
-
-        static Transform FindDeep(Transform root, string name)
-        {
-            if (root.name == name) return root;
-            foreach (Transform t in root)
-            {
-                var r = FindDeep(t, name);
-                if (r != null) return r;
-            }
-            return null;
         }
     }
 }

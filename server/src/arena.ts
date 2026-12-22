@@ -1,28 +1,77 @@
-// Arena layouts. Mirrors client ArenaLayouts.cs. The server sends walls in the full STATE_SYNC,
+// Arena layouts. Mirrors client ArenaLayouts.cs. The server sends walls and props in the full STATE_SYNC,
 // so online clients always build exactly this geometry.
+// Values are for side 0; side 1 mirrors (x, z) -> (-x, -z) with yaw 180.
 
-const DEFAULT_ARENA_ID = 'yard';
-
-function arenaWalls(_arenaId: string): WallSpec[] {
-    const walls: WallSpec[] = [];
-    addMirrored(walls, 'tall_l', -2.8, -13, 2.4, 2.3);
-    addMirrored(walls, 'low_r', 2.4, -13.2, 3.0, 1.2);
-    addMirrored(walls, 'mid_c', 0.0, -11.2, 1.6, 1.7);
-    return walls;
+interface ArenaLayout {
+    walls: { name: string, x: number, z: number, w: number, h: number }[];
+    props: { kind: string, x: number, z: number }[];
+    barrels: { x: number, z: number }[];
 }
 
-function arenaBarrels(_arenaId: string): BarrelState[] {
-    return [
-        { barrelId: 'b0_0', x: 0.9, y: 0.55, z: -12.4, blastRadius: 2.6, exploded: false },
-        { barrelId: 'b0_1', x: -4.6, y: 0.55, z: -12.6, blastRadius: 2.6, exploded: false },
-        { barrelId: 'b1_0', x: -0.9, y: 0.55, z: 12.4, blastRadius: 2.6, exploded: false },
-        { barrelId: 'b1_1', x: 4.6, y: 0.55, z: 12.6, blastRadius: 2.6, exploded: false },
-    ];
+const ARENAS: { [arenaId: string]: ArenaLayout } = {
+    rooftop: {
+        walls: [{ name: 'tall_l', x: -2.8, z: -13, w: 2.4, h: 2.3 }, { name: 'mid_c', x: 0, z: -11.2, w: 1.6, h: 1.7 }],
+        props: [{ kind: 'sandbags', x: 2.3, z: -13.2 }, { kind: 'crate', x: 4.3, z: -13 }],
+        barrels: [{ x: 1.1, z: -12.4 }, { x: -4.6, z: -12.6 }],
+    },
+    sunset: {
+        walls: [{ name: 'tall_r', x: 2.9, z: -12.9, w: 2.2, h: 2.3 }, { name: 'low_l', x: -2.6, z: -13.2, w: 2.8, h: 1.4 }],
+        props: [{ kind: 'airunit', x: 0.2, z: -12.8 }, { kind: 'crate', x: -4.6, z: -12.4 }],
+        barrels: [{ x: 1.4, z: -11.8 }, { x: 4.6, z: -12.4 }],
+    },
+    dusk: {
+        walls: [{ name: 'mid_l', x: -1.7, z: -12.6, w: 1.8, h: 2.0 }, { name: 'mid_r', x: 1.9, z: -13, w: 1.8, h: 1.6 }],
+        props: [{ kind: 'barrier', x: 4.1, z: -12.8 }, { kind: 'sandbags', x: -4, z: -13 }],
+        barrels: [{ x: 0.1, z: -12 }, { x: -2.9, z: -11.9 }],
+    },
+};
+
+function randomArenaId(): string {
+    const ids = Object.keys(ARENAS);
+    return ids[Math.floor(Math.random() * ids.length)];
 }
 
-function addMirrored(walls: WallSpec[], name: string, x: number, z: number, width: number, height: number) {
-    walls.push({ wallId: 'w0_' + name, side: 0, x: x, z: z, yaw: 0, width: width, height: height, thickness: 0.3, cellCm: 10 });
-    walls.push({ wallId: 'w1_' + name, side: 1, x: -x, z: -z, yaw: 180, width: width, height: height, thickness: 0.3, cellCm: 10 });
+function arenaWalls(arenaId: string): WallSpec[] {
+    const out: WallSpec[] = [];
+    const src = ARENAS[arenaId].walls;
+    for (let i = 0; i < src.length; i++) {
+        for (let side = 0; side < 2; side++) {
+            out.push({
+                wallId: 'w' + side + '_' + src[i].name, side: side, x: mirror(src[i].x, side), z: mirror(src[i].z, side), yaw: side * 180,
+                width: src[i].w, height: src[i].h, thickness: 0.3, cellCm: 10,
+            });
+        }
+    }
+    return out;
+}
+
+function arenaBarrels(arenaId: string): BarrelState[] {
+    const out: BarrelState[] = [];
+    const src = ARENAS[arenaId].barrels;
+    for (let side = 0; side < 2; side++) {
+        for (let i = 0; i < src.length; i++)
+            out.push({ barrelId: 'b' + side + '_' + i, x: mirror(src[i].x, side), y: 0.55, z: mirror(src[i].z, side), blastRadius: 2.6, exploded: false });
+    }
+    return out;
+}
+
+function arenaProps(arenaId: string): PropState[] {
+    const out: PropState[] = [];
+    const src = ARENAS[arenaId].props;
+    for (let side = 0; side < 2; side++) {
+        for (let i = 0; i < src.length; i++) {
+            const hp = PROP_KINDS[src[i].kind].hp;
+            out.push({
+                propId: 'p' + side + '_' + i, kind: src[i].kind, side: side, x: mirror(src[i].x, side), z: mirror(src[i].z, side), yaw: side * 180,
+                hp: hp, maxHp: hp, broken: false,
+            });
+        }
+    }
+    return out;
+}
+
+function mirror(v: number, side: number): number {
+    return side === 0 ? v : 0 - v;   // 0 - v rather than -v, so 0 never becomes -0
 }
 
 /** Closest point on a wall (wall-local metres from bottom-left) to a world point, and its distance. */

@@ -22,13 +22,25 @@ OnlineMatchSession (Nakama socket)        OfflineMatchHost.LocalLink
 |---|---|---|
 | 12 | `BOT_SHOT` (server → human) | Nakama has no physics. The server bot sends its ray, and the human client traces it against the real colliders… |
 | 13 | `BOT_SHOT_REPORT` (human → server) | …and returns a `SHOT_FIRED`-shaped result. The server validates it exactly like a human shot. If no report arrives within 2 s, the shot counts as a miss. |
+| 14 | `USE_GADGET` (client → server) | Grenade (with a landing `x`), smoke or medkit. |
+| 15 | `GADGET_EVENT` (server → clients) | `used`, `exploded` or `denied`. A refusal goes only to the sender. Smoke and medkit events carry no position, so they don't give the defender away. |
+| 16 | `PROP_STATE` (server → clients) | Health of a crate, sandbag pile, barrier or air unit; `broken` once. |
 
 Other details:
+- `STATE_SYNC` is built **per player**: while the defender is hiding or behind smoke, the shooter's copy holds the last position they were allowed to see. Keep it that way when adding fields.
 - `WALL_IMPACT` carries `impactIndex`. Chunk ids are `wallId_impactIndex_componentIndex`, which is deterministic on every client.
 - `SHOT_RESULT` carries `origin`/`worldHit`/`hitType` so the opponent sees the tracer.
 - `STATE_SYNC` carries `walls` (full sync only), so the server is the source of truth for arena geometry. It also carries `chunkAuthorityId`, which names who simulates falling chunks: the shooter, or the human player when the bot is shooting.
 - `MATCH_OVER.rewards` is a map from userId to `{coins, trophies}`.
 - Hit type `COVER` is a shot stopped by a settled chunk (no damage).
+
+## Profile and economy
+
+`MetaService` holds the profile. Connected, every change is a server RPC and the client shows the server's answer. Offline, the same rules (`Core/Meta/Economy.cs`, a mirror of `server/src/meta.ts`) run on a separate practice profile stored on the device. The two are never merged, because a local save can be edited, and practice pays nothing to the online profile.
+
+## Menus and match
+
+`GameApp` switches between two worlds: the menu (`MenuShell` pages over `LobbyStage`, a 3D rooftop with the equipped hero) and a duel (`MatchController`, `HudScreen`, `ArenaView`). Only one exists at a time. All UI is built in code from `UIFactory`. Sounds are played by name through `Sfx`, effects are pooled in `Fx`.
 
 ## Determinism (walls must match on both phones)
 
@@ -40,7 +52,7 @@ Other details:
 
 ## Turn structure
 
-`ROUND_PREP` (3 s) → `HIDING_PHASE` (6 s, defender moves; *blind hiding*: the shooter receives no moves) → `AIMING_SHOOTING_PHASE` (12 s, 2 shots, defender can still move) → `RESOLVE_SHOT` (≥0.6 s, waits up to 3 s for chunks, waits for chain explosions) → back to aiming if shots and time remain, otherwise swap roles. A KO ends the match. A 30-round cap decides on HP.
+`ROUND_PREP` (3 s) → `HIDING_PHASE` (6 s, defender moves; *blind hiding*: the shooter receives no moves) → `AIMING_SHOOTING_PHASE` (12 s, 3 shots, defender can still move) → `RESOLVE_SHOT` (≥0.6 s, waits up to 3 s for chunks, waits for chain explosions) → back to aiming if shots and time remain, otherwise swap roles. A KO ends the match. From round 9 (sudden death) shots and grenades do 1.5x damage. A 30-round cap decides on HP.
 
 The shooter "steps out" to a firing line (`|z| = 10.4`) in front of their own cover. Defenders stand at `|z| = 16` behind cover at `|z| ≈ 11–13`.
 

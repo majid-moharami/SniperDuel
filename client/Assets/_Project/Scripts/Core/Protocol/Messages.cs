@@ -36,6 +36,47 @@ namespace SniperDuel.Protocol
         public bool IsBot;
         public bool Connected = true;
         public int Trophies;
+        public int Frags;           // gadget charges left
+        public int Smokes;
+        public int Medkits;
+
+        public PlayerState Copy() => (PlayerState)MemberwiseClone();
+    }
+
+    /// <summary>Breakable cover with health (crate, sandbags, barrier, airunit).</summary>
+    public sealed class PropState
+    {
+        public string PropId;
+        public string Kind;
+        public int Side;
+        public float X, Z, Yaw;
+        public int Hp, MaxHp;
+        public bool Broken;
+    }
+
+    public sealed class PropStateMsg
+    {
+        public string PropId;
+        public int Hp;
+        public bool Broken;
+    }
+
+    public sealed class UseGadgetMsg
+    {
+        public string Gadget;
+        public float X;             // FRAG: lane position to land at
+    }
+
+    public sealed class GadgetEventMsg
+    {
+        public string UserId;
+        public string Gadget;
+        public string Stage;
+        public float X, Z;
+        public float Seconds;       // frag fuse or smoke duration
+        public List<PlayerDamage> PlayerDamages = new List<PlayerDamage>();
+        public int Hp;              // user's HP after a medkit
+        public string Reason;       // DENIED only
     }
 
     public sealed class BarrelState
@@ -85,8 +126,11 @@ namespace SniperDuel.Protocol
         public float Timer;
         public int ShotsLeft;
         public string ArenaId;
+        public bool SuddenDeath;
+        public float SmokeLeft;
         public List<PlayerState> Players = new List<PlayerState>();
         public List<BarrelState> Barrels = new List<BarrelState>();
+        public List<PropState> Props;                   // only when Full
         public List<WallSpec> Walls;                    // only when Full
         public List<WallImpactMsg> ImpactHistory;       // only when Full
         public List<ChunkTransformMsg> SettledChunks;   // only when Full
@@ -112,6 +156,7 @@ namespace SniperDuel.Protocol
         public string TargetId;
         public string WallId;
         public string BarrelId;
+        public string PropId;
         public float[] LocalHit;    // [x,y] wall-local metres (WALL only)
         public float[] WorldHit;    // [x,y,z]
         public float[] Origin;      // [x,y,z] muzzle
@@ -124,6 +169,7 @@ namespace SniperDuel.Protocol
         public bool Valid;
         public string HitType;
         public string TargetId;
+        public string PropId;
         public int DamageDealt;
         public int RemainingHp;
         public bool IsHeadshot;
@@ -160,6 +206,18 @@ namespace SniperDuel.Protocol
     {
         public int Coins;
         public int Trophies;
+        public int Gems;
+        public int Streak;
+        public MatchStats Stats;
+    }
+
+    public sealed class MatchStats
+    {
+        public int Shots;
+        public int Hits;
+        public int Headshots;
+        public int Damage;
+        public int CoverBroken;
     }
 
     public sealed class MatchOverMsg

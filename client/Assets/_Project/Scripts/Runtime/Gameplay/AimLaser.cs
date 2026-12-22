@@ -9,7 +9,7 @@ namespace SniperDuel.Gameplay
         LineRenderer line;
         Transform dot;
         Vector3 origin, dir, targetOrigin, targetDir;
-        bool smooth;
+        bool smooth, showBeam = true;
 
         public static AimLaser Create(Transform parent, Material material, Color color)
         {
@@ -37,7 +37,8 @@ namespace SniperDuel.Gameplay
         }
 
         /// <param name="interpolate">true for remote aim updates (10-20 Hz), false for the local shooter.</param>
-        public void Show(Vector3 from, Vector3 direction, bool interpolate)
+        /// <param name="beam">false hides the line and keeps only the dot (the beam would fill a scope view from the eye).</param>
+        public void Show(Vector3 from, Vector3 direction, bool interpolate, bool beam = true)
         {
             targetOrigin = from;
             targetDir = direction.normalized;
@@ -48,6 +49,7 @@ namespace SniperDuel.Gameplay
             }
             smooth = interpolate;
             line.enabled = true;
+            showBeam = beam;
             dot.gameObject.SetActive(true);
         }
 
@@ -72,11 +74,13 @@ namespace SniperDuel.Gameplay
                 dir = targetDir;
             }
             Vector3 end = origin + dir * ShotCaster.MaxRange;
-            if (Physics.Raycast(origin, dir, out var hit, ShotCaster.MaxRange, Layers.ShotMask, QueryTriggerInteraction.Ignore))
+            // Collide with hitbox triggers so the beam stops on a body instead of passing through it.
+            if (Physics.Raycast(origin, dir, out var hit, ShotCaster.MaxRange, Layers.ShotMask, QueryTriggerInteraction.Collide))
                 end = hit.point;
             line.SetPosition(0, origin);
             line.SetPosition(1, end);
             dot.position = end;
+            line.forceRenderingOff = !showBeam;
         }
     }
 }

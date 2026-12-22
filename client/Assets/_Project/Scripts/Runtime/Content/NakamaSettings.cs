@@ -6,6 +6,8 @@ namespace SniperDuel.Content
     [CreateAssetMenu(menuName = "Sniper Duel/Nakama Settings", fileName = "NakamaSettings")]
     public sealed class NakamaSettings : ScriptableObject
     {
+        [Tooltip("Off: PLAY starts a duel against a bot on this device and nothing contacts a server.")]
+        public bool onlineEnabled = false;
         public string scheme = "http";
         public string host = "127.0.0.1";
         public int port = 7350;

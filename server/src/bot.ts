@@ -15,7 +15,14 @@ interface BotBrain {
     awaitingReportSince: number; // -1 when no shot is in flight
     spreadDeg: number;
     headshotBias: number;
+    medkitAt: number;        // defender: earliest time to heal this turn
+    wantsSmoke: boolean;     // defender: pop smoke when aiming starts
+    wantsFrag: boolean;      // shooter: throw a frag this turn
+    fragAt: number;          // when to throw it, -1 = not decided yet
 }
+
+/** How much wider the bot's shots spread while it aims through smoke. */
+const BOT_SMOKE_SPREAD = 3;
 
 function createBotBrain(trophies: number): BotBrain {
     // Slightly sharper bots for higher trophy tiers.
@@ -33,21 +40,33 @@ function createBotBrain(trophies: number): BotBrain {
         awaitingReportSince: -1,
         spreadDeg: 1.8 - 1.0 * skill,
         headshotBias: 0.2 + 0.3 * skill,
+        medkitAt: 0,
+        wantsSmoke: false,
+        wantsFrag: false,
+        fragAt: -1,
     };
 }
 
-/** Cover candidates behind the bot's own walls (x and whether to crouch), from the arena layout. */
+/** Cover candidates behind the bot's own walls and unbroken props (x and whether to crouch), from the arena layout. */
 function botCoverSpots(state: DuelState, side: number): { x: number, crouch: boolean }[] {
     const spots: { x: number, crouch: boolean }[] = [];
     for (let i = 0; i < state.walls.length; i++) {
         const w = state.walls[i];
         if (w.side !== side) continue;
-        const crouch = w.height < 1.9;
-        if (w.height < 1.05) continue;
-        const half = w.width * 0.5 - 0.35;
-        for (let k = -1; k <= 1; k++) spots.push({ x: clamp(w.x + k * half * 0.6, -DUEL_CONFIG.laneHalfWidth, DUEL_CONFIG.laneHalfWidth), crouch: crouch });
+        addCoverSpots(spots, w.x, w.width, w.height);
+    }
+    for (let i = 0; i < state.props.length; i++) {
+        const p = state.props[i];
+        if (p.side !== side || p.broken) continue;
+        addCoverSpots(spots, p.x, PROP_KINDS[p.kind].width, PROP_KINDS[p.kind].height);
     }
     return spots;
+}
+
+function addCoverSpots(spots: { x: number, crouch: boolean }[], x: number, width: number, height: number) {
+    if (height < 1) return;   // too low even when crouching
+    const half = width * 0.5 - 0.35;
+    for (let k = -1; k <= 1; k++) spots.push({ x: clamp(x + k * half * 0.6, -DUEL_CONFIG.laneHalfWidth, DUEL_CONFIG.laneHalfWidth), crouch: height < 1.9 });
 }
 
 function botChooseCover(state: DuelState, bot: PlayerRt) {
@@ -79,11 +98,15 @@ function botOnTurnStart(state: DuelState) {
         brain.peekAt = Math.random() < 0.35 ? state.clock + DUEL_CONFIG.hidingSeconds + 2 + Math.random() * 5 : -1;
         brain.peekUntil = -1;
         brain.relocateAt = state.clock + DUEL_CONFIG.hidingSeconds + 4 + Math.random() * 5;
+        brain.medkitAt = state.clock + 0.5 + Math.random() * 2;
+        brain.wantsSmoke = bot.smokes > 0 && bot.hp < bot.maxHp && Math.random() < 0.5;
     } else {
         brain.thinkUntil = -1;
         brain.aimTarget = null;
         brain.awaitingReportSince = -1;
         brain.aimDir = [0, 0, bot.side === 0 ? 1 : -1];
+        brain.wantsFrag = bot.frags > 0 && Math.random() < 0.35;
+        brain.fragAt = -1;
     }
 }
 
@@ -99,6 +122,11 @@ function botTick(state: DuelState, dispatcher: nkruntime.MatchDispatcher, dt: nu
             if (brain.peekAt > 0 && state.clock >= brain.peekAt) { brain.peekUntil = state.clock + 0.8 + Math.random() * 0.8; brain.peekAt = -1; }
             if (state.clock >= brain.relocateAt) { brain.relocateAt = state.clock + 5 + Math.random() * 5; botChooseCover(state, bot); }
         }
+        if (bot.medkits > 0 && bot.hp <= 60 && state.clock >= brain.medkitAt) useGadget(state, dispatcher, bot, Gadget.MEDKIT, 0);
+        if (brain.wantsSmoke && phase === Phase.AIMING_SHOOTING_PHASE) {
+            brain.wantsSmoke = false;
+            useGadget(state, dispatcher, bot, Gadget.SMOKE, 0);
+        }
         const step = 3.6 * dt;
         const dx = brain.targetX - bot.x;
         const newX = Math.abs(dx) <= step ? brain.targetX : bot.x + (dx > 0 ? step : -step);
@@ -106,7 +134,7 @@ function botTick(state: DuelState, dispatcher: nkruntime.MatchDispatcher, dt: nu
         if (newX !== bot.x || stance !== bot.stance) {
             bot.x = newX;
             bot.stance = stance;
-            if (!(phase === Phase.HIDING_PHASE && DUEL_CONFIG.blindHiding)) sendDefenderPosition(state, dispatcher, state.shooterId);
+            if (!defenderHidden(state)) revealDefender(state, dispatcher);
         }
         return;
     }
@@ -115,6 +143,14 @@ function botTick(state: DuelState, dispatcher: nkruntime.MatchDispatcher, dt: nu
     if (state.shooterId !== bot.userId || phase !== Phase.AIMING_SHOOTING_PHASE) return;
     const human = state.players[state.defenderId!];
     const eye = [bot.x, 1.6, bot.side === 0 ? -DUEL_CONFIG.firingZ : DUEL_CONFIG.firingZ];
+
+    if (brain.wantsFrag) {
+        if (brain.fragAt < 0) brain.fragAt = state.clock + 0.5 + Math.random() * 2;
+        else if (state.clock >= brain.fragAt) {
+            brain.wantsFrag = false;
+            useGadget(state, dispatcher, bot, Gadget.FRAG, state.shownX + (Math.random() * 2 - 1) * 0.8);
+        }
+    }
 
     if (brain.awaitingReportSince >= 0) {
         // The human client never answered (lag or tampering): count it as a miss.
@@ -127,13 +163,13 @@ function botTick(state: DuelState, dispatcher: nkruntime.MatchDispatcher, dt: nu
     if (state.shotsLeft <= 0) return;
     if (brain.thinkUntil < 0) brain.thinkUntil = state.clock + 1.2 + Math.random() * 2;
 
-    if (!brain.aimTarget) brain.aimTarget = botPickTarget(state, bot, human);
+    if (!brain.aimTarget) brain.aimTarget = botPickTarget(state, human);
     const wanted = normalize([brain.aimTarget[0] - eye[0], brain.aimTarget[1] - eye[1], brain.aimTarget[2] - eye[2]]);
     brain.aimDir = rotateTowards(brain.aimDir, wanted, 0.9 * dt);
     dispatcher.broadcastMessage(OpCode.AIM_UPDATE, JSON.stringify({ userId: bot.userId, origin: eye, dir: brain.aimDir }), presencesOf(state, null, bot.userId), null, false);
 
     if (state.clock < brain.thinkUntil || angleBetween(brain.aimDir, wanted) > 2) return;
-    const spread = brain.spreadDeg * Math.PI / 180;
+    const spread = brain.spreadDeg * (state.smokeLeft > 0 ? BOT_SMOKE_SPREAD : 1) * Math.PI / 180;
     const dir = normalize([wanted[0] + (Math.random() * 2 - 1) * spread, wanted[1] + (Math.random() * 2 - 1) * spread * 0.6, wanted[2]]);
     brain.awaitingReportSince = state.clock;
     const humanPresence = human.presence ? [human.presence] : null;
@@ -153,18 +189,19 @@ function botOnShotResolved(state: DuelState) {
     state.bot.aimTarget = null;
 }
 
-function botPickTarget(state: DuelState, bot: PlayerRt, human: PlayerRt): number[] {
-    const hz = sideZ(human.side);
-    const crouched = human.stance === Stance.CROUCH;
+function botPickTarget(state: DuelState, human: PlayerRt): number[] {
+    // Aim at what the bot was shown, not at the real position, so smoke blinds it like a human.
+    const hx = state.shownX, hz = sideZ(human.side);
+    const crouched = state.shownStance === Stance.CROUCH;
     // Barrel near the target? Use it sometimes.
     for (let i = 0; i < state.barrels.length; i++) {
         const b = state.barrels[i];
         if (b.exploded) continue;
-        const dx = b.x - human.x, dz = b.z - hz;
+        const dx = b.x - hx, dz = b.z - hz;
         if (dx * dx + dz * dz < b.blastRadius * b.blastRadius * 0.8 && Math.random() < 0.4) return [b.x, b.y, b.z];
     }
     const head = Math.random() < state.bot!.headshotBias;
-    return [human.x, crouched ? (head ? 0.95 : 0.6) : (head ? 1.65 : 1.15), hz];
+    return [hx, crouched ? (head ? 0.95 : 0.6) : (head ? 1.65 : 1.15), hz];
 }
 
 // ------------------------------------------------------------------------- vector helpers

@@ -1,39 +1,82 @@
+using System;
 using System.Collections.Generic;
+using SniperDuel.Meta;
 using UnityEngine;
 
 namespace SniperDuel.Content
 {
+    /// <summary>What a bullet hits, for picking effects, decals and sounds.</summary>
+    public enum Surface { Concrete, Brick, Wood, Sand, Metal, Body }
+
+    [Serializable]
+    public sealed class PropArt
+    {
+        public string kind;
+        public GameObject whole;
+        public GameObject broken;
+        public Surface surface;
+    }
+
+    [Serializable]
+    public sealed class SurfaceArt
+    {
+        public Surface surface;
+        public GameObject impact;
+        public GameObject[] decals;
+    }
+
+    [Serializable]
+    public sealed class RifleSkin
+    {
+        public string id;
+        public Material material;
+    }
+
+    /// <summary>Light, sky and wall look of one arena.</summary>
+    [Serializable]
+    public sealed class ArenaLook
+    {
+        public string arenaId;
+        public Material sky;
+        public Material wall;
+        public Material building;   // unlike the cover walls, so cover stands out
+        public Surface wallSurface;
+        public Color sun = Color.white;
+        public float sunIntensity = 1.3f;
+        public Vector3 sunAngles = new Vector3(48f, -35f, 0f);
+        public Color ambientSky, ambientEquator, ambientGround;
+        public Color haze;
+    }
+
     /// <summary>
-    /// Central content registry, loaded from Resources/GameContent. Created by the editor menu
-    /// "Sniper Duel/Setup Project". Every field is optional: missing entries fall back to placeholders,
-    /// so the game is always playable while art is being integrated.
+    /// Central content registry, loaded from Resources/GameContent and filled by "Sniper Duel/Setup Project".
+    /// Every field is optional: missing entries fall back to placeholders, so the game always runs.
     /// </summary>
     [CreateAssetMenu(menuName = "Sniper Duel/Game Content", fileName = "GameContent")]
     public sealed class GameContent : ScriptableObject
     {
-        public List<CharacterDefinition> characters = new List<CharacterDefinition>();
+        public CharacterDefinition body;
         public List<WeaponDefinition> weapons = new List<WeaponDefinition>();
+        public List<RifleSkin> rifleSkins = new List<RifleSkin>();
+        [Tooltip("Rifle model for the armory.")]
+        public GameObject riflePrefab;
 
-        [Header("Environment")]
-        [Tooltip("Optional decorative environment prefab (no colliders needed on the play lanes).")]
-        public GameObject environmentPrefab;
+        [Header("Arena")]
+        public List<PropArt> props = new List<PropArt>();
+        public List<ArenaLook> looks = new List<ArenaLook>();
         public GameObject barrelPrefab;
-        public Material groundMaterial;
-        public Material wallMaterial;
-        public Material chunkMaterial;
-        public Material debrisMaterial;
-        public Material barrelMaterial;
+        public GameObject barrelBroken;
+        public GameObject roofTile, parapet, railing;
+        public Material groundMaterial, wallMaterial, chunkMaterial, debrisMaterial, barrelMaterial;
+        public Material buildingMaterial, skylineMaterial;
         public Material fxMaterial;
         public Material placeholderMaterial;
 
-        [Header("Audio")]
-        public AudioClip wallImpactSfx;
-        public AudioClip bodyImpactSfx;
-        public AudioClip explosionSfx;
-        public AudioClip uiClickSfx;
-        public AudioClip winSfx;
-        public AudioClip loseSfx;
-        public AudioClip turnSfx;
+        [Header("Effects")]
+        public List<SurfaceArt> surfaces = new List<SurfaceArt>();
+        public GameObject muzzleFlash, tracer, explosion, scorch, fireLoop, smokeCloud, collapseDust, footDust, heal;
+        public Texture2D hitMarker, hitMarkerHead;
+        public GameObject casing, fragGrenade, smokeGrenade;
 
         static GameContent cached;
 
@@ -49,14 +92,7 @@ namespace SniperDuel.Content
             return cached;
         }
 
-        public CharacterDefinition GetCharacter(string id)
-        {
-            foreach (var c in characters) if (c != null && c.id == id) return c;
-            if (characters.Count > 0 && characters[0] != null) return characters[0];
-            var fallback = CreateInstance<CharacterDefinition>();
-            characters.Add(fallback);
-            return fallback;
-        }
+        public CharacterDefinition Body => body != null ? body : body = CreateInstance<CharacterDefinition>();
 
         public WeaponDefinition GetWeapon(string id)
         {
@@ -66,5 +102,23 @@ namespace SniperDuel.Content
             weapons.Add(fallback);
             return fallback;
         }
+
+        public PropArt GetProp(string kind) => props.Find(p => p.kind == kind);
+        public SurfaceArt GetSurface(Surface s) => surfaces.Find(x => x.surface == s);
+        public ArenaLook GetLook(string arenaId) => looks.Find(l => l.arenaId == arenaId) ?? (looks.Count > 0 ? looks[0] : null);
+
+        /// <summary>Rifle material for a loadout; "default" means the hero's own skin.</summary>
+        public Material GetRifleSkin(string skinId, string heroId)
+        {
+            string id = HeroCatalog.SkinOwner(skinId, heroId).Id;
+            return rifleSkins.Find(s => s.id == id)?.material;
+        }
+    }
+
+    /// <summary>Loads hero prefabs and portraits on demand, so only the heroes on screen are in memory.</summary>
+    public static class HeroLibrary
+    {
+        public static GameObject Prefab(string heroId) => Resources.Load<GameObject>("Heroes/" + HeroCatalog.Get(heroId).Name);
+        public static Sprite Portrait(string heroId) => Resources.Load<Sprite>("Portraits/" + HeroCatalog.Get(heroId).Name);
     }
 }

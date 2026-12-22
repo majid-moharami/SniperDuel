@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Nakama;
-using SniperDuel.App;
 using SniperDuel.Content;
 using SniperDuel.Match;
 using SniperDuel.Protocol;
@@ -130,54 +129,6 @@ namespace SniperDuel.Net
             var result = await Client.RpcAsync(Session, id, payload == null ? "{}" : Wire.ToJson(payload));
             return string.IsNullOrEmpty(result.Payload) ? null : Wire.FromJson<T>(result.Payload);
         }
-
-        public sealed class ProfileDto
-        {
-            public string DisplayName;
-            public int Coins;
-            public int Gems;
-            public int Trophies;
-            public int Wins;
-            public int Matches;
-            public string WeaponId;
-            public string CharacterId;
-            public string SkinId;
-            public List<string> UnlockedWeapons;
-            public Dictionary<string, int> WeaponLevels;
-        }
-
-        public async Task<bool> RefreshProfileAsync(PlayerProfile profile)
-        {
-            try
-            {
-                var dto = await RpcAsync<ProfileDto>("get_profile");
-                if (dto == null) return false;
-                profile.displayName = dto.DisplayName ?? profile.displayName;
-                profile.coins = dto.Coins;
-                profile.gems = dto.Gems;
-                profile.trophies = dto.Trophies;
-                profile.wins = dto.Wins;
-                profile.matches = dto.Matches;
-                profile.weaponId = dto.WeaponId ?? profile.weaponId;
-                profile.characterId = dto.CharacterId ?? profile.characterId;
-                profile.skinId = dto.SkinId ?? profile.skinId;
-                if (dto.UnlockedWeapons != null) profile.unlockedWeapons = dto.UnlockedWeapons;
-                if (dto.WeaponLevels != null) foreach (var kv in dto.WeaponLevels) profile.weaponLevels.Set(kv.Key, kv.Value);
-                return true;
-            }
-            catch (Exception e)
-            {
-                LastError = e.Message;
-                Debug.LogWarning("[SniperDuel] get_profile failed: " + e.Message);
-                return false;
-            }
-        }
-
-        public Task<ProfileDto> EquipAsync(string weaponId, string characterId, string skinId) =>
-            RpcAsync<ProfileDto>("equip_loadout", new { weaponId, characterId, skinId });
-
-        public Task<ProfileDto> BuyWeaponAsync(string weaponId) => RpcAsync<ProfileDto>("buy_weapon", new { weaponId });
-        public Task<ProfileDto> UpgradeWeaponAsync(string weaponId) => RpcAsync<ProfileDto>("upgrade_weapon", new { weaponId });
 
         // ------------------------------------------------------------------ matchmaking
 

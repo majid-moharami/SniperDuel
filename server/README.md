@@ -4,11 +4,11 @@ Authoritative TypeScript runtime for Nakama: duel match handler, matchmaker hook
 
 ```
 src/protocol.ts   op codes + payload types (wire contract with the Unity client)
-src/config.ts     match tuning, weapons, rewards (mirrors client DuelConfig/WeaponCatalog)
-src/arena.ts      arena walls/barrels (mirrors client ArenaLayouts)
+src/config.ts     match tuning, weapons, heroes, skins, leagues, daily rewards, missions (mirrors client DuelConfig/WeaponCatalog)
+src/arena.ts      three arenas: walls, props, barrels (mirrors client ArenaLayouts)
 src/match.ts      authoritative state machine (WAITING -> PREP -> HIDING -> AIMING -> RESOLVE -> END)
 src/bot.ts        server bot used by create_bot_match
-src/meta.ts       profile storage, wallet, buy/upgrade/equip RPCs, rewards, leaderboards
+src/meta.ts       profile storage, wallet, shop/loadout/daily/mission RPCs, rewards, leaderboards
 src/main.ts       InitModule registration
 test/simulate.js  runs build/index.js against a mock Nakama runtime (no Docker needed)
 ```
@@ -26,5 +26,11 @@ test/simulate.js  runs build/index.js against a mock Nakama runtime (no Docker n
 Nakama console: http://127.0.0.1:7351 (admin / password). Client port 7350, server key `defaultkey`.
 If your other `nakama_server` stack is running it also binds 7350/7351 — stop one before starting the other.
 
-RPCs: `get_profile`, `equip_loadout {weaponId, characterId, skinId}`, `buy_weapon {weaponId}`, `upgrade_weapon {weaponId}`, `create_bot_match {trophies}`.
+RPCs:
+- Return the profile: `get_profile`, `equip_loadout {weaponId, characterId, skinId}`, `buy_weapon {weaponId}`, `upgrade_weapon {weaponId}`, `buy_hero {characterId}`, `buy_skin {skinId}`, `claim_daily`, `claim_mission {missionId}`, `set_name {displayName}`.
+- `get_leaderboard {board: 'trophies'|'weekly_wins'}` returns `{ entries, own }` (top 50).
+- `create_bot_match {trophies}` returns `{ matchId }`.
+
+The rules and payloads are defined in `docs/GAME_DESIGN.md`.
+
 Leaderboards: `trophies` (all-time, set) and `weekly_wins` (resets Monday 00:00 UTC).
