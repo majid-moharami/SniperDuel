@@ -16,6 +16,7 @@ namespace SniperDuel.Bot
         public float Reaction;              // seconds to notice something
         public float MemoryError;           // metres off when aiming at a place it saw for a moment
         public float HeadShots;             // chance to go for the head when both are open
+        public float Armour;                // how much it values cover that stops bullets
         public float Barrels;               // how much it uses and fears barrels
         public float Frag;                  // chance per turn to throw its grenade
         public float Dodge;                 // chance to act on a grenade or on being found out
@@ -39,6 +40,7 @@ namespace SniperDuel.Bot
                 Reaction = Mathf.Lerp(0.9f, 0.28f, t),
                 MemoryError = Mathf.Lerp(0.8f, 0.1f, t),
                 HeadShots = Mathf.Lerp(0.08f, 0.5f, t),
+                Armour = Mathf.Lerp(0f, 0.45f, t),
                 Barrels = Mathf.Lerp(0.3f, 0.95f, t),
                 Frag = Mathf.Lerp(0.2f, 0.45f, t),
                 Dodge = Mathf.Lerp(0.12f, 0.6f, t),

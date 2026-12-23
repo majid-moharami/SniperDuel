@@ -32,7 +32,7 @@ Other details:
 - `SHOT_RESULT` carries `origin`/`worldHit`/`hitType` so the opponent sees the tracer.
 - `STATE_SYNC` carries `walls` (full sync only), so the server is the source of truth for arena geometry. It also carries `chunkAuthorityId`, which names who simulates falling chunks: the shooter, or the human player when the bot is shooting.
 - `MATCH_OVER.rewards` is a map from userId to `{coins, trophies}`.
-- Hit type `COVER` is a shot stopped by a settled chunk (no damage).
+- `SHOT_FIRED.pierced` lists everything the bullet went through. Only `BLOCKED` (armour) and barrels stop one.
 
 ## Profile and economy
 
@@ -40,7 +40,22 @@ Other details:
 
 ## Menus and match
 
-`GameApp` switches between two worlds: the menu (`MenuShell` pages over `LobbyStage`, a 3D rooftop with the equipped hero) and a duel (`MatchController`, `HudScreen`, `ArenaView`). Only one exists at a time. All UI is built in code from `UIFactory`. Sounds are played by name through `Sfx`, effects are pooled in `Fx`.
+`GameApp` switches between two worlds: the menu (`MenuShell` pages over `LobbyStage`, the chosen map with the equipped hero) and a duel (`MatchController`, `HudScreen`, `ArenaView`). Only one exists at a time. All UI is built in code from `UIFactory` ([DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)). Sounds are played by name through `Sfx`, effects are pooled in `Fx`.
+
+## Art made in code
+
+The art pack has one rifle model, one outfit per hero and no environments. The rest is built by the game, so it is original and can be committed:
+- `MeshKit` joins simple solids into one vertex-coloured mesh. `RifleFactory` builds five rifles with it. `ArenaEnvironment` and `Scenery` build the six maps, `OutfitGear` the worn pieces.
+- `OutfitPainter` repaints a hero's own texture on the GPU, using a map of body positions baked by `ArtBuilder`.
+- **Rifle size:** all rifles share the grip as origin and the same stock length (`RifleFactory.Butt`). The pack's aiming pose leaves too little room behind the grip for a full stock, so `HeroModel.FitArms` moves both hands forward while the rifle is shouldered.
+
+## Aiming
+
+`ShotCaster` traces the laser, the bullet and the bot's shots with the same ray and the same hitboxes. The hitboxes (`HitZone`) follow the animated bones in the same frame. In the scope the camera is the aim, so the crosshair cannot disagree with the bullet.
+
+## Profile picture
+
+`PhotoPickActivity.java` opens Android's photo picker, which needs no permission, and saves a 512 px square on the phone. `AndroidGradle` adds it to the manifest.
 
 ## Determinism (walls must match on both phones)
 
@@ -52,9 +67,9 @@ Other details:
 
 ## Turn structure
 
-`ROUND_PREP` (3 s) → `HIDING_PHASE` (6 s, defender moves; *blind hiding*: the shooter receives no moves) → `AIMING_SHOOTING_PHASE` (12 s, 3 shots, defender can still move) → `RESOLVE_SHOT` (≥0.6 s, waits up to 3 s for chunks, waits for chain explosions) → back to aiming if shots and time remain, otherwise swap roles. A KO ends the match. From round 9 (sudden death) shots and grenades do 1.5x damage. A 30-round cap decides on HP.
+`ROUND_PREP` (3 s) → `HIDING_PHASE` (6 s, defender moves; *blind hiding*: the shooter receives no moves) → `AIMING_SHOOTING_PHASE` (12 s, 2 to 5 bullets by rifle, defender can still move) → `RESOLVE_SHOT` (≥0.4 s, waits up to 3 s for chunks, waits for chain explosions) → back to aiming if nobody was hurt and bullets and time remain, otherwise swap roles. A KO ends the match. From round 9 (sudden death) shots and grenades do 1.5x damage. A 30-round cap decides on HP.
 
-The shooter "steps out" to a firing line (`|z| = 10.4`) in front of their own cover. Defenders stand at `|z| = 16` behind cover at `|z| ≈ 11–13`.
+The shooter "steps out" to a firing line (`|z| = 10.4`) in front of their own cover. Defenders walk anywhere from `|z|` 11.2 to 17.5, around cover at `|z|` ≈ 11 to 15.5.
 
 ## Anti-cheat already in place
 

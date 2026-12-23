@@ -3,6 +3,7 @@
 // Values are for side 0; side 1 mirrors (x, z) -> (-x, -z) with yaw 180.
 
 interface ArenaLayout {
+    trophies: number;    // bestTrophies that opens it for good
     walls: { name: string, x: number, z: number, w: number, h: number }[];
     props: { kind: string, x: number, z: number }[];
     barrels: { x: number, z: number }[];
@@ -10,24 +11,46 @@ interface ArenaLayout {
 
 const ARENAS: { [arenaId: string]: ArenaLayout } = {
     rooftop: {
+        trophies: 0,
         walls: [{ name: 'tall_l', x: -2.8, z: -13, w: 2.4, h: 2.3 }, { name: 'mid_c', x: 0, z: -11.2, w: 1.6, h: 1.7 }],
-        props: [{ kind: 'sandbags', x: 2.3, z: -13.2 }, { kind: 'crate', x: 4.3, z: -13 }],
+        props: [{ kind: 'sandbags', x: 2.3, z: -13.2 }, { kind: 'crate', x: 4.3, z: -13 }, { kind: 'plate', x: -0.4, z: -15.2 }],
         barrels: [{ x: 1.1, z: -12.4 }, { x: -4.6, z: -12.6 }],
     },
-    sunset: {
+    harbor: {
+        trophies: 30,
         walls: [{ name: 'tall_r', x: 2.9, z: -12.9, w: 2.2, h: 2.3 }, { name: 'low_l', x: -2.6, z: -13.2, w: 2.8, h: 1.4 }],
-        props: [{ kind: 'airunit', x: 0.2, z: -12.8 }, { kind: 'crate', x: -4.6, z: -12.4 }],
-        barrels: [{ x: 1.4, z: -11.8 }, { x: 4.6, z: -12.4 }],
+        props: [{ kind: 'crate', x: 0.2, z: -12.8 }, { kind: 'crate', x: -4.6, z: -12.4 }, { kind: 'bunker', x: 0.7, z: -15.3 }],
+        barrels: [{ x: 1.4, z: -12.2 }, { x: 4.6, z: -12.4 }],
     },
-    dusk: {
-        walls: [{ name: 'mid_l', x: -1.7, z: -12.6, w: 1.8, h: 2.0 }, { name: 'mid_r', x: 1.9, z: -13, w: 1.8, h: 1.6 }],
-        props: [{ kind: 'barrier', x: 4.1, z: -12.8 }, { kind: 'sandbags', x: -4, z: -13 }],
-        barrels: [{ x: 0.1, z: -12 }, { x: -2.9, z: -11.9 }],
+    desert: {
+        trophies: 100,
+        walls: [{ name: 'mid_l', x: -3.4, z: -12.7, w: 2, h: 1.9 }, { name: 'mid_r', x: 1.2, z: -13.1, w: 2.4, h: 1.5 }],
+        props: [{ kind: 'sandbags', x: -1.2, z: -14.8 }, { kind: 'sandbags', x: 3.9, z: -12.6 }, { kind: 'bunker', x: 3.4, z: -15.4 }],
+        barrels: [{ x: -1.4, z: -12.4 }, { x: -4.6, z: -14.8 }],
+    },
+    snow: {
+        trophies: 220,
+        walls: [{ name: 'tall_c', x: 0, z: -13.2, w: 2.2, h: 2.3 }, { name: 'low_l', x: -3.5, z: -12.4, w: 2, h: 1.4 }],
+        props: [{ kind: 'crate', x: 3.2, z: -12.6 }, { kind: 'crate', x: 4.4, z: -14.8 }, { kind: 'plate', x: -2.6, z: -15.3 }],
+        barrels: [{ x: 1.9, z: -12.9 }, { x: -4.7, z: -14 }],
+    },
+    jungle: {
+        trophies: 400,
+        walls: [{ name: 'mid_l', x: -2.2, z: -12.4, w: 1.8, h: 1.7 }, { name: 'tall_r', x: 3.4, z: -13.4, w: 2, h: 2.3 }],
+        props: [{ kind: 'sandbags', x: 0.6, z: -12.9 }, { kind: 'crate', x: -4.3, z: -13.4 }, { kind: 'bunker', x: 0.2, z: -15.6 }],
+        barrels: [{ x: -0.8, z: -12.2 }, { x: 4.7, z: -12.5 }],
+    },
+    neon: {
+        trophies: 650,
+        walls: [{ name: 'mid_l', x: -1.7, z: -12.6, w: 1.8, h: 2 }, { name: 'mid_r', x: 1.9, z: -13, w: 1.8, h: 1.6 }],
+        props: [{ kind: 'airunit', x: 4.1, z: -12.8 }, { kind: 'barrier', x: -4.2, z: -13.6 }, { kind: 'plate', x: 0.2, z: -15.2 }],
+        barrels: [{ x: 0.1, z: -12.1 }, { x: -2.9, z: -14.4 }],
     },
 };
 
-function randomArenaId(): string {
-    const ids = Object.keys(ARENAS);
+/** A random arena among those open at this many trophies. */
+function randomArenaId(bestTrophies: number): string {
+    const ids = Object.keys(ARENAS).filter(function (id) { return ARENAS[id].trophies <= bestTrophies; });
     return ids[Math.floor(Math.random() * ids.length)];
 }
 
@@ -72,6 +95,47 @@ function arenaProps(arenaId: string): PropState[] {
 
 function mirror(v: number, side: number): number {
     return side === 0 ? v : 0 - v;   // 0 - v rather than -v, so 0 never becomes -0
+}
+
+const PLAYER_RADIUS = 0.32;
+
+/** Moves a wanted position to the nearest free spot in the zone on that side. Same as MoveRules.Resolve. */
+function resolveMove(side: number, x: number, z: number, walls: WallSpec[], props: PropState[], barrels: BarrelState[]): { x: number, z: number } {
+    const s = side === 0 ? -1 : 1, lane = DUEL_CONFIG.laneHalfWidth, near = DUEL_CONFIG.moveNearZ, far = DUEL_CONFIG.moveFarZ;
+    x = clamp(x, -lane, lane);
+    z = s * clamp(z * s, near, far);
+    const boxes: { x: number, z: number, hx: number, hz: number }[] = [];
+    const add = function (cx: number, cz: number, hx: number, hz: number) { boxes.push({ x: cx, z: cz, hx: hx + PLAYER_RADIUS, hz: hz + PLAYER_RADIUS }); };
+    for (let i = 0; i < walls.length; i++) if (walls[i].side === side) add(walls[i].x, walls[i].z, walls[i].width * 0.5, walls[i].thickness * 0.5);
+    for (let i = 0; i < props.length; i++) if (props[i].side === side && !props[i].broken) add(props[i].x, props[i].z, PROP_KINDS[props[i].kind].width * 0.5, PROP_KINDS[props[i].kind].depth * 0.5);
+    for (let i = 0; i < barrels.length; i++) if (!barrels[i].exploded && barrels[i].z * s > 0) add(barrels[i].x, barrels[i].z, 0.3, 0.3);
+    const free = function (px: number, pz: number) {
+        for (let i = 0; i < boxes.length; i++) if (Math.abs(px - boxes[i].x) < boxes[i].hx - 0.001 && Math.abs(pz - boxes[i].z) < boxes[i].hz - 0.001) return false;
+        return true;
+    };
+    const at = { x: x, z: z };
+    if (free(x, z)) return at;
+    // The nearest free spot is on an edge of some box, or where the edges of two boxes cross.
+    let best = Infinity;
+    const attempt = function (px: number, pz: number) {
+        const d = (px - x) * (px - x) + (pz - z) * (pz - z);
+        if (d >= best || Math.abs(px) > lane || pz * s < near || pz * s > far || !free(px, pz)) return;
+        best = d;
+        at.x = px;
+        at.z = pz;
+    };
+    for (let a = 0; a < boxes.length; a++) {
+        for (let e = -1; e <= 1; e += 2) {
+            const edge = boxes[a].x + e * boxes[a].hx;
+            attempt(edge, z);
+            attempt(x, boxes[a].z + e * boxes[a].hz);
+            for (let b = 0; b < boxes.length; b++) {
+                attempt(edge, boxes[b].z - boxes[b].hz);
+                attempt(edge, boxes[b].z + boxes[b].hz);
+            }
+        }
+    }
+    return at;
 }
 
 /** Closest point on a wall (wall-local metres from bottom-left) to a world point, and its distance. */

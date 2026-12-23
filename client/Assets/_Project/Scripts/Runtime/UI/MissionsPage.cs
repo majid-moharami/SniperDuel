@@ -6,41 +6,69 @@ namespace SniperDuel.UI
 {
     public sealed class MissionsPage : MenuPage
     {
+        sealed class Row { public Text Title, Count; public Image Fill, Icon; public Button Claim; }
+
         readonly Image[] days = new Image[7];
         readonly GameObject[] ticks = new GameObject[7];
+        readonly Row[] rows = new Row[3];
         Button claim;
-        RectTransform list;
+
+        public override string Title => "MISSIONS";
+        public override bool Solid => true;
 
         protected override void Build()
         {
-            Title("MISSIONS");
-            var card = UIFactory.Panel("Daily", Root, UIFactory.Navy).At(0.03f, 0.56f, 0.97f, 0.905f);
-            UIFactory.Text("Head", card.transform, "DAILY REWARD", 46, TextAnchor.MiddleLeft).At(0.04f, 0.84f, 0.6f, 0.98f);
+            var card = Reveal.On(UIFactory.Card("Daily", Root, UIFactory.Surface)).Top(20f, 740f, UIFactory.Edge, UIFactory.Edge);
+            Head(card.transform, "color_gift", "DAILY REWARD", "Come back every day. Day 7 pays the most.");
             for (int i = 0; i < 7; i++)
             {
                 var r = Economy.Daily[i];
-                int row = i < 4 ? 0 : 1, col = i < 4 ? i : i - 4;
-                float w = row == 0 ? 0.23f : i == 6 ? 0.46f : 0.23f, x = 0.04f + col * 0.23f, y = row == 0 ? 0.53f : 0.22f;
-                days[i] = UIFactory.Panel("Day" + (i + 1), card.transform, UIFactory.NavyLight).At(x, y, x + w - 0.015f, y + 0.29f);
-                UIFactory.Text("Day", days[i].transform, "DAY " + (i + 1), 25, TextAnchor.MiddleCenter, UIFactory.Muted).At(0f, 0.68f, 1f, 1f);
-                if (r.Coins > 0) Amount(days[i].transform, "icon_coin", UIFactory.Gold, r.Coins, r.Gems > 0 ? 0f : 0.0f, r.Gems > 0 ? 0.5f : 1f);
-                if (r.Gems > 0) Amount(days[i].transform, "icon_gem", UIFactory.GemBlue, r.Gems, r.Coins > 0 ? 0.5f : 0f, 1f);
-                ticks[i] = UIFactory.Panel("Tick", days[i].transform, UIFactory.Friendly).Box(1f, 1f, -22f, -22f, 44f, 44f).gameObject;
-                UIFactory.Icon("icon_check", ticks[i].transform, Color.white).At(0.15f, 0.15f, 0.85f, 0.85f);
+                int row = i / 4, col = i % 4;
+                float x0 = 0.025f + col * 0.2375f, x1 = x0 + (i == 6 ? 2f : 1f) * 0.2375f;
+                days[i] = UIFactory.Card("Day" + (i + 1), card.transform, UIFactory.Deep).Top(140f + row * 226f, 212f, 6f, 6f, x0, x1);
+                UIFactory.Text("Day", days[i].transform, "DAY " + (i + 1), 28).Fit().Top(12f, 40f, 10f, 10f);
+                bool both = r.Coins > 0 && r.Gems > 0;
+                if (r.Coins > 0) Prize(days[i].transform, false, r.Coins, 0f, both ? 0.5f : 1f);
+                if (r.Gems > 0) Prize(days[i].transform, true, r.Gems, both ? 0.5f : 0f, 1f);
+                var tick = UIFactory.Image("Tick", days[i].transform, UIFactory.Friendly).Box(1f, 1f, -26f, -26f, 62f, 62f);
+                tick.sprite = UIFactory.Sprite("btn_round");
+                UIFactory.Icon("icon_check", tick.transform, Color.white).At(0.16f, 0.2f, 0.84f, 0.88f);
+                ticks[i] = tick.gameObject;
             }
-            claim = UIFactory.Button("Claim", card.transform, "CLAIM", UIFactory.Accent, () => Run(Meta.ClaimDaily(), "Daily reward collected", "ui_reward"), 42).At(0.2f, 0.03f, 0.8f, 0.18f);
+            claim = UIFactory.Button("Claim", card.transform, "CLAIM", UIFactory.Accent, () => Run(Meta.ClaimDaily(), "Daily reward collected", "ui_reward"), 48).Bottom(24f, 114f, 170f, 170f);
 
-            var missions = UIFactory.Panel("Missions", Root, UIFactory.Navy).At(0.03f, 0.03f, 0.97f, 0.545f);
-            UIFactory.Text("Head", missions.transform, "TODAY'S MISSIONS", 46, TextAnchor.MiddleLeft).At(0.04f, 0.88f, 0.96f, 0.99f);
-            list = UIFactory.Stretch("List", missions.transform).At(0.03f, 0.03f, 0.97f, 0.87f);
+            var missions = Reveal.On(UIFactory.Card("Missions", Root, UIFactory.Surface), 0.06f).Top(780f, 620f, UIFactory.Edge, UIFactory.Edge);
+            Head(missions.transform, "color_star", "TODAY'S MISSIONS", "Three new ones every day.");
+            for (int i = 0; i < 3; i++)
+            {
+                int n = i;
+                var back = UIFactory.Card("Mission", missions.transform, UIFactory.Deep).Top(140f + i * 152f, 142f, 26f, 26f);
+                rows[i] = new Row
+                {
+                    Title = UIFactory.Text("Title", back.transform, "", 36, TextAnchor.MiddleLeft).Fit().Top(16f, 52f, 28f, 10f, 0f, 0.68f),
+                    Fill = UIFactory.Meter("Progress", back.transform, UIFactory.Sky),
+                    Claim = UIFactory.Button("Claim", back.transform, "", UIFactory.Accent, () => Claim(n), 38).Inset(0f, 20f, 18f, 16f),
+                };
+                ((RectTransform)rows[i].Claim.transform).anchorMin = new Vector2(0.7f, 0f);
+                UIFactory.Track(rows[i].Fill).Top(80f, 34f, 28f, 14f, 0f, 0.68f);
+                rows[i].Count = UIFactory.Text("Count", UIFactory.Track(rows[i].Fill), "", 25);
+            }
         }
 
-        static void Amount(Transform parent, string icon, Color tint, int value, float x0, float x1)
+        static void Head(Transform card, string icon, string title, string note)
         {
-            var box = UIFactory.Stretch("Amount", parent).At(x0, 0.05f, x1, 0.7f);
-            UIFactory.Icon(icon, box, tint).At(0.2f, 0.42f, 0.8f, 1f);
-            UIFactory.Text("Value", box, value.ToString(), 34).At(0f, 0f, 1f, 0.44f);
+            UIFactory.Icon(icon, card, Color.white).Box(0f, 1f, 78f, -72f, 96f, 96f);
+            UIFactory.Text("Head", card, title, 48, TextAnchor.MiddleLeft).Fit().Top(18f, 62f, 142f, 20f);
+            UIFactory.Note("Note", card, note, 28).Fit().Top(80f, 40f, 144f, 20f);
         }
+
+        static void Prize(Transform parent, bool gems, int value, float x0, float x1)
+        {
+            UIFactory.Icon(UIFactory.Money(gems), parent, Color.white).Top(56f, 86f, 0f, 0f, x0, x1);
+            UIFactory.Text("Value", parent, value.ToString(), 36).Fit().Top(144f, 48f, 6f, 6f, x0, x1);
+        }
+
+        void Claim(int i) => Run(Meta.ClaimMission(Profile.Missions[i].Id), "Mission reward collected", "ui_reward");
 
         public override void Refresh()
         {
@@ -51,27 +79,20 @@ namespace SniperDuel.UI
             for (int i = 0; i < 7; i++)
             {
                 ticks[i].SetActive(i < done);
-                days[i].color = ready && i == next - 1 ? UIFactory.Accent : UIFactory.NavyLight;
+                days[i].color = ready && i == next - 1 ? UIFactory.Accent : i < done ? UIFactory.Night : UIFactory.Deep;
             }
             claim.interactable = ready;
             UIFactory.SetLabel(claim, ready ? "CLAIM DAY " + next : "COME BACK TOMORROW");
 
-            UIFactory.Clear(list);
-            for (int i = 0; i < p.Missions.Count; i++)
+            for (int i = 0; i < 3 && i < p.Missions.Count; i++)
             {
                 var m = p.Missions[i];
-                float top = 1f - i * 0.335f;
-                var row = UIFactory.Panel(m.Id, list, UIFactory.NavyLight).At(0f, top - 0.31f, 1f, top);
-                UIFactory.Text("Title", row.transform, Economy.MissionTitle(m.Id), 40, TextAnchor.MiddleLeft).At(0.04f, 0.5f, 0.68f, 0.95f);
-                var fill = UIFactory.Meter("Progress", row.transform, m.Progress >= m.Target ? UIFactory.Friendly : UIFactory.Accent);
-                ((RectTransform)fill.transform.parent).At(0.04f, 0.2f, 0.5f, 0.38f);
-                UIFactory.SetFill(fill, m.Progress / (float)m.Target);
-                UIFactory.Text("Count", row.transform, $"{m.Progress} / {m.Target}", 30, TextAnchor.MiddleLeft).At(0.53f, 0.12f, 0.7f, 0.46f);
-                bool gems = m.Gems > 0;
-                string id = m.Id;
-                var b = UIFactory.Button("Claim", row.transform, m.Claimed ? "DONE" : (gems ? m.Gems : m.Coins).ToString(), m.Claimed ? UIFactory.Slate : UIFactory.Accent,
-                    () => Run(Meta.ClaimMission(id), "Mission reward collected", "ui_reward"), 40, m.Claimed ? "icon_check" : gems ? "icon_gem" : "icon_coin").At(0.7f, 0.2f, 0.97f, 0.8f);
-                b.interactable = !m.Claimed && m.Progress >= m.Target;
+                bool full = m.Progress >= m.Target, gems = m.Gems > 0;
+                rows[i].Title.text = Economy.MissionTitle(m.Id);
+                rows[i].Fill.color = full ? UIFactory.Friendly : UIFactory.Sky;
+                UIFactory.SetFill(rows[i].Fill, m.Progress / (float)m.Target);
+                rows[i].Count.text = $"{m.Progress} / {m.Target}";
+                SetAction(rows[i].Claim, m.Claimed ? "DONE" : "", m.Claimed ? 0 : gems ? m.Gems : m.Coins, gems, full && !m.Claimed, UIFactory.Accent);
             }
         }
     }

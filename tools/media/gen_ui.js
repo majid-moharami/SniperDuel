@@ -1,6 +1,7 @@
 'use strict';
-// Draws the white UI icons and panel sprites. Icons are authored as SVG on a 128 grid where white is
-// solid and black is a cut-out, rendered at 4x by ImageMagick, then box-filtered into the alpha channel.
+// Draws the UI: white icons with a dark outline, full-colour icons, and the shaded shapes buttons and cards are cut from.
+// Icons are SVG on a 128 grid (white = solid, black = cut-out), rendered at 4x by ImageMagick and filtered down.
+// Everything white is tinted in the game; the outline stays dark because tinting multiplies.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -104,6 +105,23 @@ const icons = {
     <circle cx="64" cy="80" r="10" ${K}/><path d="M64 82V101" ${sw(9, '#000')}/>`,
 
   check: `<path d="M22 68L52 98L108 34" ${sw(20)}/>`,
+  prone: `<circle cx="100" cy="62" r="14" ${W}/><path d="M80 78L46 84" ${sw(24)}/><path d="M44 88L12 96" ${sw(15)}/><path d="M84 82L100 96H118" ${sw(11)}/><path d="M8 116H120" ${sw(6)}/>`,
+  map: `<path d="M10 28L44 14V100L10 114ZM48 14L80 28V114L48 100ZM84 28L118 14V100L84 114Z" ${solid(5)}/><path d="M22 84Q34 60 56 70T104 40" ${sw(7,'#000','stroke-dasharray="3 14"')}/>`,
+  photo: `<path d="M40 30L48 16H80L88 30H108Q118 30 118 40V100Q118 110 108 110H20Q10 110 10 100V40Q10 30 20 30Z" ${W}/><circle cx="64" cy="69" r="27" ${K}/><circle cx="64" cy="69" r="17" ${W}/>`,
+  user: `<circle cx="64" cy="40" r="28" ${W}/><path d="M12 118C12 88 34 76 64 76C94 76 116 88 116 118Z" ${solid(6)}/>`,
+  shirt: `<path d="M44 14L10 34L20 62L34 56V116H94V56L108 62L118 34L84 14Q64 34 44 14Z" ${solid(6)}/><path d="M64 34V112" ${sw(5,'#000')}/>`,
+  dice: `<rect x="14" y="14" width="100" height="100" rx="20" ${W}/><g ${K}><circle cx="40" cy="40" r="10"/><circle cx="88" cy="40" r="10"/><circle cx="64" cy="64" r="10"/><circle cx="40" cy="88" r="10"/><circle cx="88" cy="88" r="10"/></g>`,
+  vibrate: `<rect x="40" y="10" width="48" height="108" rx="10" ${W}/><rect x="49" y="24" width="30" height="66" ${K}/><path d="M22 42V86M6 52V76M106 42V86M122 52V76" ${sw(9)}/>`,
+  target: `<circle cx="64" cy="64" r="56" ${W}/><circle cx="64" cy="64" r="42" ${K}/><circle cx="64" cy="64" r="29" ${W}/><circle cx="64" cy="64" r="13" ${K}/>`,
+  gift: `<rect x="16" y="54" width="96" height="62" rx="8" ${W}/><rect x="8" y="32" width="112" height="26" rx="8" ${W}/><path d="M64 32V116M8 60H120" ${sw(9,'#000')}/><path d="M62 30C40 34 28 8 46 8C58 8 62 22 64 30C66 22 70 8 82 8C100 8 88 34 66 30Z" ${sw(9)}/>`,
+  pierce: `<rect x="50" y="10" width="24" height="108" rx="4" ${W}/><path d="M4 64H112" ${sw(22,'#000')}/><path d="M4 64H92" ${sw(11)}/><path d="M88 44L120 64L88 84Z" ${solid(5)}/>`,
+  shield: `<path d="M64 8L112 26V60C112 92 90 110 64 120C38 110 16 92 16 60V26Z" ${solid(5)}/><path d="M64 26V102M34 60H94" ${sw(7,'#000')}/>`,
+
+  // Outfit cards: three layers, each in its own colour.
+  wear_legs: `<path d="M42 74H86L90 120H70L64 92L58 120H38Z" ${solid(4)}/>`,
+  wear_top: `<path d="M46 10L20 22L8 62L26 68L34 46V80H94V46L102 68L120 62L108 22L82 10Q64 26 46 10Z" ${solid(4)}/>`,
+  wear_trim: `<path d="M36 58H92V66H36ZM10 60L27 66L25 73L7 67ZM118 60L101 66L103 73L121 67Z" ${solid(1)}/>`,
+
   close: `<path d="M30 30L98 98M98 30L30 98" ${sw(20)}/>`,
   back: `<path d="M80 22L38 64L80 106" ${sw(20)}/>`,
 
@@ -132,6 +150,7 @@ const names = Object.keys(icons);
 const COLS = 6;
 const ROWS = Math.ceil(names.length / COLS);
 const SS = 4;
+const INK = [11, 19, 34];
 const uiDir = path.join(OUT, 'UI');
 fs.mkdirSync(uiDir, { recursive: true });
 
@@ -148,17 +167,48 @@ function renderIcons() {
   const g = fs.readFileSync(rawFile);
   fs.rmSync(tmp, { recursive: true });
   if (g.length !== w * h * SS * SS) throw new Error(`Unexpected render size ${g.length}`);
+  const big = 128 * SS, R = 6.5 * SS, near = [];
+  for (let y = -Math.ceil(R); y <= R; y += 2) for (let x = -Math.ceil(R); x <= R; x += 2) { const d = Math.hypot(x, y); if (d <= R && d > R - 4) near.push([x, y]); }
   names.forEach((n, i) => {
-    const px = Buffer.alloc(128 * 128 * 4, 255);
-    const ox = (i % COLS) * 128 * SS;
-    const oy = Math.floor(i / COLS) * 128 * SS;
-    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
-      let s = 0;
-      for (let j = 0; j < SS; j++) for (let k = 0; k < SS; k++) s += g[(oy + y * SS + j) * w * SS + ox + x * SS + k];
-      px[(y * 128 + x) * 4 + 3] = Math.round(s / (SS * SS));
+    // Shrunk a little so the outline fits inside the picture.
+    const ox = (i % COLS) * big, oy = Math.floor(i / COLS) * big, S = 0.87, src = new Uint8Array(big * big), ink = new Uint8Array(big * big);
+    for (let y = 0; y < big; y++) for (let x = 0; x < big; x++) {
+      const u = Math.round((x - big / 2) / S + big / 2), v = Math.round((y - big / 2) / S + big / 2);
+      if (u >= 0 && v >= 0 && u < big && v < big) src[y * big + x] = g[(oy + v) * w * SS + ox + u];
     }
-    writePng(path.join(uiDir, `icon_${n}.png`), 128, 128, 4, px);
+    for (let y = 0; y < big; y++) for (let x = 0; x < big; x++) {
+      if (src[y * big + x] > 127) { ink[y * big + x] = 1; continue; }
+      for (const [a, b] of near) { const u = x + a, v = y + b; if (u >= 0 && v >= 0 && u < big && v < big && src[v * big + u] > 127) { ink[y * big + x] = 1; break; } }
+    }
+    const px = Buffer.alloc(128 * 128 * 4);
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+      let s = 0, k = 0;
+      for (let j = 0; j < SS; j++) for (let l = 0; l < SS; l++) { const at = (y * SS + j) * big + x * SS + l; s += src[at] / 255; k += ink[at]; }
+      const f = k > 0 ? clamp(s / k) : 0, o = (y * 128 + x) * 4;
+      for (let c = 0; c < 3; c++) px[o + c] = Math.round(INK[c] + (255 - INK[c]) * f);
+      px[o + 3] = Math.round((255 * k) / (SS * SS));
+    }
+    writePng(path.join(uiDir, n.startsWith('wear_') ? `${n}.png` : `icon_${n}.png`), 128, 128, 4, px);
   });
+}
+
+/** Full-colour icons: money, trophies, rewards. */
+const O = 'stroke="#0B1322" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"';
+const colour = {
+  coin: `<circle cx="64" cy="68" r="52" fill="#B8690A" ${O}/><circle cx="64" cy="61" r="52" fill="#FFC62B" ${O}/><circle cx="64" cy="61" r="37" fill="#F0A00F"/><path d="${star(64, 63, 27, 12.5)}" fill="#FFE88A"/><path d="M27 45A41 41 0 0 1 58 21" fill="none" stroke="#FFF3BF" stroke-width="7" stroke-linecap="round"/>`,
+  gem: `<path d="M36 18H92L118 50L64 114L10 50Z" fill="#24C6F2" ${O}/><path d="M36 18H92L84 50H44Z" fill="#A8F3FF"/><path d="M36 18L44 50H10Z" fill="#6BE0FF"/><path d="M92 18L118 50H84Z" fill="#3FCDF7"/><path d="M44 50H84L64 114Z" fill="#12A3DE"/><path d="M10 50H44L64 114Z" fill="#1DB4E8"/><path d="M36 18H92L118 50L64 114L10 50Z" fill="none" ${O}/>`,
+  trophy: `<path d="M34 28H16C14 48 24 60 42 62M94 28H112C114 48 104 60 86 62" fill="none" stroke="#0B1322" stroke-width="22" stroke-linecap="round"/><path d="M34 28H16C14 48 24 60 42 62M94 28H112C114 48 104 60 86 62" fill="none" stroke="#F0A00F" stroke-width="9" stroke-linecap="round"/><path d="M54 76H74V98H54Z" fill="#D07C08" ${O}/><path d="M40 98H88L92 117H36Z" fill="#8A4FE0" ${O}/><path d="M32 12H96V44C96 68 82 82 64 82C46 82 32 68 32 44Z" fill="#FFC62B" ${O}/><path d="${star(64, 43, 20, 9)}" fill="#FFF0A8"/>`,
+  gift: `<rect x="18" y="54" width="92" height="62" rx="6" fill="#FF4D6A" ${O}/><rect x="54" y="54" width="20" height="62" fill="#FFD54A"/><rect x="10" y="34" width="108" height="26" rx="6" fill="#FF7088" ${O}/><rect x="54" y="34" width="20" height="26" fill="#FFE27A"/><path d="M62 32C38 34 28 8 46 9C57 10 62 22 64 32C66 22 71 10 82 9C100 8 90 34 66 32Z" fill="#FFD54A" ${O}/>`,
+  star: `<path d="${star(64, 69, 54, 25)}" fill="#FFC62B" ${O}/><path d="${star(64, 69, 30, 14)}" fill="#FFE88A"/>`,
+};
+function renderColour() {
+  const ids = Object.keys(colour), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-ui-'));
+  for (const id of ids) {
+    const file = path.join(tmp, id + '.svg');
+    fs.writeFileSync(file, `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">${colour[id]}</svg>`);
+    execFileSync('magick', ['-background', 'none', file, '-filter', 'Box', '-resize', '128x128', '-define', 'png:color-type=6', '-depth', '8', path.join(uiDir, `color_${id}.png`)]);
+  }
+  fs.rmSync(tmp, { recursive: true });
 }
 
 /** Rasterises alpha(x, y) at pixel centres on white. */
@@ -183,18 +233,108 @@ function sdPolygon(px, py, v) {
 }
 
 renderIcons();
+renderColour();
+
+/** Shaded shape: tone(x, y) returns [grey 0..1 or -1 for ink, alpha]. */
+function shaded(name, w, h, tone) {
+  const px = Buffer.alloc(w * h * 4), N = 4;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const sum = [0, 0, 0, 0];
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const [v, a] = tone(x + (i + 0.5) / N, y + (j + 0.5) / N);
+      for (let c = 0; c < 3; c++) sum[c] += (v < 0 ? INK[c] : 255 * clamp(v)) * a;
+      sum[3] += a;
+    }
+    const o = (y * w + x) * 4;
+    if (sum[3] > 0) for (let c = 0; c < 3; c++) px[o + c] = Math.round(sum[c] / sum[3]);
+    px[o + 3] = Math.round((255 * sum[3]) / (N * N));
+  }
+  writePng(path.join(uiDir, `${name}.png`), w, h, 4, px);
+}
+const roundBox = (x, y, x0, y0, x1, y1, r) => {
+  const qx = Math.abs(x - (x0 + x1) / 2) - (x1 - x0) / 2 + r, qy = Math.abs(y - (y0 + y1) / 2) - (y1 - y0) / 2 + r;
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+};
+
+// Button: dark outline, bright rim on top, a thick lip at the bottom that reads as height.
+shaded('btn', 128, 128, (x, y) => {
+  if (roundBox(x, y, 1, 1, 127, 127, 32) > 0) return [0, 0];
+  if (roundBox(x, y, 6, 6, 122, 122, 27) > 0) return [-1, 1];
+  if (roundBox(x, y, 6, 6, 122, 110, 25) > 0) return [0.58, 1];
+  if (roundBox(x, y, 6, 10, 122, 114, 25) > 0) return [1, 1];
+  return [0.9 - 0.1 * clamp((y - 40) / 48), 1];
+});
+// Card: same outline, almost flat.
+shaded('card', 128, 128, (x, y) => {
+  if (roundBox(x, y, 1, 1, 127, 127, 30) > 0) return [0, 0];
+  if (roundBox(x, y, 5, 5, 123, 123, 26) > 0) return [-1, 1];
+  if (roundBox(x, y, 5, 5, 123, 117, 25) > 0) return [0.72, 1];
+  if (roundBox(x, y, 5, 8, 123, 126, 25) > 0) return [1, 1];
+  return [0.9, 1];
+});
+shaded('btn_round', 256, 256, (x, y) => {
+  const d = (cy, r) => Math.hypot(x - 128, y - cy) - r;
+  if (d(128, 126) > 0) return [0, 0];
+  if (d(128, 117) > 0) return [-1, 1];
+  if (d(118, 108) > 0 && y > 118) return [0.58, 1];
+  if (d(134, 114) > 0 && y < 134) return [1, 1];
+  return [0.91 - 0.12 * clamp((y - 60) / 140), 1];
+});
+// Hollow frame for profile pictures.
+shaded('frame', 128, 128, (x, y) => {
+  if (roundBox(x, y, 1, 1, 127, 127, 30) > 0 || roundBox(x, y, 19, 19, 109, 109, 14) < 0) return [0, 0];
+  if (roundBox(x, y, 5, 5, 123, 123, 26) > 0 || roundBox(x, y, 15, 15, 113, 113, 17) < 0) return [-1, 1];
+  return [y < 64 ? 1 : 0.76, 1];
+});
+// Bar with round ends; the game scales it so the ends always fit the height.
+shaded('pill', 128, 64, (x, y) => (roundBox(x, y, 0.5, 0.5, 127.5, 63.5, 31.5) > 0 ? [0, 0] : [1, 1]));
+shaded('pill_shine', 128, 64, (x, y) => (roundBox(x, y, 0.5, 0.5, 127.5, 63.5, 31.5) > 0 ? [0, 0] : [y < 26 ? 1 : 0.8, 1]));
+{ // Slanted ribbon for banners and titles.
+  const make = (inset, r) => { const m = inset + r, k = 26 / 96, e = m * Math.hypot(1, k) ; const L = (y) => 26 - k * y + e; return [[L(m), m], [230 - 0 + L(m) - 2 * e, m], [230 + L(96 - m) - 2 * e, 96 - m], [L(96 - m), 96 - m]]; };
+  const outer = make(1, 7), inner = make(6, 4);
+  shaded('ribbon', 256, 96, (x, y) => {
+    if (sdPolygon(x, y, outer) > 7) return [0, 0];
+    if (sdPolygon(x, y, inner) > 4) return [-1, 1];
+    return [y < 11 ? 1 : y > 82 ? 0.62 : 0.88, 1];
+  });
+}
+sprite('shadow', 96, 96, (x, y) => { const d = roundBox(x, y, 24, 24, 72, 72, 16); return d < 0 ? 1 : Math.pow(clamp(1 - d / 24), 2); });
+sprite('edge', 256, 256, (x, y) => { const d = Math.max(Math.abs(x - 128), Math.abs(y - 128)) / 128, r = Math.hypot(x - 128, y - 128) / 181; return Math.pow(clamp((0.5 * d + 0.5 * r - 0.45) / 0.55), 1.8); });
+sprite('stripes', 128, 128, (x, y) => { const t = ((x + y) % 64) / 64; return clamp(Math.min(t * 64, (0.5 - t) * 64) + 0.5); });
+sprite('rays', 512, 512, (x, y) => {
+  const dx = x - 256, dy = y - 256, r = Math.hypot(dx, dy), a = ((Math.atan2(dy, dx) / (Math.PI * 2) + 1) * 14) % 1;
+  return clamp((0.5 - Math.abs(a - 0.5) - 0.25) * r * 0.45 + 0.5) * clamp((250 - r) / 170) * clamp((r - 10) / 40);
+});
+shaded('stick_ring', 256, 256, (x, y) => {
+  const r = Math.hypot(x - 128, y - 128);
+  if (r > 126) return [0, 0];
+  if (r > 119 || (r < 108 && r > 104)) return [-1, 0.75];
+  if (r >= 108) return [1, 0.85];
+  const ax = Math.abs(x - 128), ay = Math.abs(y - 128), far = Math.max(ax, ay), side = Math.min(ax, ay);
+  if (far > 78 && far < 94 && side < (94 - far) * 1.05) return [1, 0.8]; // arrows
+  return [-1, 0.42];
+});
+shaded('stick_knob', 128, 128, (x, y) => {
+  const d = (cy, r) => Math.hypot(x - 64, y - cy) - r;
+  if (d(64, 63) > 0) return [0, 0];
+  if (d(64, 57) > 0) return [-1, 1];
+  if (d(58, 51) > 0 && y > 58) return [0.6, 1];
+  return [Math.hypot(x - 64, y - 58) < 30 ? 0.82 : 0.94, 1];
+});
+sprite('danger_arc', 512, 512, (x, y) => {
+  const dx = x - 256, dy = 256 - y, r = Math.hypot(dx, dy), a = Math.abs((Math.atan2(dx, dy) * 180) / Math.PI);
+  const band = clamp((r - 196) / 6) * clamp((246 - r) / 34), side = clamp((40 - a) / 22);
+  return band * side;
+});
+sprite('ping_ring', 256, 256, (x, y) => {
+  const r = Math.hypot(x - 128, y - 128), a = ((Math.atan2(y - 128, x - 128) * 180) / Math.PI + 360) % 90;
+  return Math.max(clamp(3.5 - Math.abs(r - 118) + 0.5) * (a > 18 && a < 72 ? 1 : 0.25), 0.22 * clamp(1 - r / 114));
+});
 
 sprite('panel_round', 96, 96, (x, y) => {
   const qx = Math.abs(x - 48) - 24, qy = Math.abs(y - 48) - 24;
   return 0.5 - (Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 24);
 });
-
-{ // Parallelogram: the top edge sits 20 px right of the bottom edge; corners rounded by insetting then growing.
-  const r = 5, slope = 20 / 96, inset = r * Math.hypot(1, slope);
-  const left = (y) => 20 - slope * y + inset;
-  const poly = [[left(r), r], [172 + left(r) - 2 * inset, r], [172 + left(96 - r) - 2 * inset, 96 - r], [left(96 - r), 96 - r]];
-  sprite('panel_slant', 192, 96, (x, y) => 0.5 - (sdPolygon(x, y, poly) - r));
-}
 
 sprite('glow', 256, 256, (x, y) => {
   const t = clamp(1 - Math.hypot(x - 128, y - 128) / 127);
@@ -203,4 +343,4 @@ sprite('glow', 256, 256, (x, y) => {
 sprite('gradient_v', 8, 256, (x, y) => 1 - (y - 0.5) / 255);
 sprite('ring', 256, 256, (x, y) => 0.5 - (Math.abs(Math.hypot(x - 128, y - 128) - 121) - 5));
 
-console.log(`UI: ${names.length} icons + 5 sprites -> ${uiDir}`);
+console.log(`UI: ${names.length} icons -> ${uiDir}`);

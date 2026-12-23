@@ -24,6 +24,7 @@ namespace SniperDuel.EditorTools
         const string Root = "Assets/_Project";
         const string Heroes = Root + "/Resources/Heroes";
         const string Portraits = Root + "/Resources/Portraits";
+        const string OutfitMaps = Root + "/Resources/OutfitMaps";
         const string Materials = Root + "/Materials/";
 
         [MenuItem("Sniper Duel/Build Hero && Prop Assets", priority = 1)]
@@ -33,7 +34,9 @@ namespace SniperDuel.EditorTools
             if (content == null) { ProjectSetup.Setup(); return; }
             BuildHeroes();
             FillContent(content);
+            BuildScout();
             BuildPortraits();
+            if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) BuildMapPictures(content);
             AssetDatabase.SaveAssets();
         }
 
@@ -49,12 +52,37 @@ namespace SniperDuel.EditorTools
         public static void EnsureArt(GameContent content)
         {
             if (!AssetDatabase.IsValidFolder(Pack + "/Prefabs")) return;
-            if (HeroCatalog.All.Any(h => !File.Exists($"{Heroes}/{h.Name}.prefab"))) BuildHeroes();
+            bool canMap = SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
+            if (HeroCatalog.All.Any(h => !File.Exists($"{Heroes}/{h.Name}.prefab") || canMap && !File.Exists($"{OutfitMaps}/{h.Name}.bytes"))) BuildHeroes();
             FillContent(content);
+            if (AssetDatabase.LoadAssetAtPath<Mesh>(ScoutMesh) == null) BuildScout();
             if (HeroCatalog.All.Any(h => !File.Exists($"{Portraits}/{h.Name}.png"))) BuildPortraits();
+            if (Application.isBatchMode && ArenaLayouts.All.Any(id => !File.Exists($"{Maps}/{id}.jpg"))) BuildMapPictures(content);
         }
 
         static T Load<T>(string path) where T : Object => AssetDatabase.LoadAssetAtPath<T>(path);
+        /// <summary>The strongest colour in a rifle skin texture.</summary>
+        static Color Accent(string path)
+        {
+            if (!File.Exists(path)) return Color.white;
+            var tex = new Texture2D(2, 2);
+            tex.LoadImage(File.ReadAllBytes(path));
+            var votes = new Dictionary<int, (Vector3 sum, float n)>();
+            var px = tex.GetPixels32();
+            for (int i = 0; i < px.Length; i += 97)
+            {
+                Color.RGBToHSV(px[i], out float h, out float s, out float v);
+                if (v < 0.42f || s < 0.12f && v < 0.8f) continue; // black gun parts
+                int key = s < 0.12f ? -1 : Mathf.FloorToInt(h * 18f);
+                votes.TryGetValue(key, out var vote);
+                votes[key] = (vote.sum + new Vector3(px[i].r, px[i].g, px[i].b) / 255f, vote.n + 1f);
+            }
+            Object.DestroyImmediate(tex);
+            if (votes.Count == 0) return Color.white;
+            var best = votes.Values.OrderByDescending(v => v.n).First();
+            return new Color(best.sum.x / best.n, best.sum.y / best.n, best.sum.z / best.n);
+        }
+
         static GameObject Prefab(string path) => Load<GameObject>(Prefabs + path + ".prefab");
 
         // ------------------------------------------------------------------ heroes
@@ -74,6 +102,7 @@ namespace SniperDuel.EditorTools
                 }
                 finally { Object.DestroyImmediate(go); }
             }
+            AssetDatabase.Refresh();
             Debug.Log("[SniperDuel] Hero prefabs built.");
         }
 
@@ -115,13 +144,126 @@ namespace SniperDuel.EditorTools
             muzzle.rotation = Quaternion.LookRotation(Vector3.forward, Vector3.up);
             model.muzzle = muzzle;
             Object.DestroyImmediate(baked);
+            FitOutfit(go, model, name, Bone);
+        }
+
+        static Vector3[] Points(Renderer r)
+        {
+            var skin = (SkinnedMeshRenderer)r;
+            var mesh = new Mesh();
+            skin.BakeMesh(mesh, true);
+            var points = mesh.vertices.Select(v => skin.transform.TransformPoint(v)).ToArray();
+            Object.DestroyImmediate(mesh);
+            return points;
+        }
+
+        /// <summary>Measures the body in the rest pose so gear made in code fits every hero, and maps the outfit.</summary>
+        static void FitOutfit(GameObject go, HeroModel model, string name, System.Func<string, Transform> bone)
+        {
+            Renderer Part(string n) => model.renderers.FirstOrDefault(r => r.name == $"{name}_{n}_LOD0");
+            model.outfit = model.renderers.Where(r => r.name.Contains("_Outfit")).ToArray();
+            model.hair = Part("HairMesh");
+            Transform Anchor(string id, Transform parent, Vector3 at)
+            {
+                var t = new GameObject("Anchor_" + id).transform;
+                t.SetParent(parent, false);
+                t.SetPositionAndRotation(at, Quaternion.identity);
+                return t;
+            }
+            var head = bone("head");
+            // The eyes sit halfway up a head, whatever the skeleton's head bone says.
+            var eyes = Points(Part("Eyes"));
+            float eyeY = eyes.Average(p => p.y), eyeZ = eyes.Average(p => p.z);
+            var skull = new Bounds();
+            bool any = false;
+            foreach (var p in Points(Part("Skin")))
+            {
+                if (p.y < eyeY + 0.005f || Mathf.Abs(p.x) > 0.16f) continue;
+                if (!any) { skull = new Bounds(p, Vector3.zero); any = true; }
+                else skull.Encapsulate(p);
+            }
+            var middle = new Vector3(skull.center.x, eyeY + 0.012f, skull.center.z);
+            model.headSize = new Vector3(skull.size.x, (skull.max.y - middle.y) * 2f, skull.size.z);
+            model.headAnchor = Anchor("Head", head, middle);
+            model.eyes = new Vector3(0f, eyeY, eyeZ) - middle;
+
+            var cloth = Points(Part("Outfit"));
+            model.hat = cloth.Count(p => p.y > middle.y + model.headSize.y * 0.3f && Mathf.Abs(p.x) < 0.2f) > 60;
+            var spine = bone("spine_03");
+            var back = cloth.Where(p => Mathf.Abs(p.x) < 0.11f && Mathf.Abs(p.y - spine.position.y - 0.06f) < 0.14f).Select(p => p.z).OrderBy(z => z).ToArray();
+            float behind = back.Length > 0 ? back[back.Length / 50] : -0.12f;
+            model.backAnchor = Anchor("Back", spine, new Vector3(0f, spine.position.y + 0.06f, behind + 0.01f));
+            model.shoulderL = Anchor("ShoulderL", bone("upperarm_l"), Shoulder(cloth, bone("upperarm_l").position));
+            model.shoulderR = Anchor("ShoulderR", bone("upperarm_r"), Shoulder(cloth, bone("upperarm_r").position));
+            Debug.Log($"[SniperDuel] {name}: head {skull.size:F2} hat {model.hat} back {behind:F2} eyes {model.eyes:F2} shoulder {model.shoulderL.position:F2}");
+            MapOutfit((SkinnedMeshRenderer)Part("Outfit"), name);
+        }
+
+        /// <summary>Middle of the sleeve just outside the joint, so a pad covers it evenly.</summary>
+        static Vector3 Shoulder(Vector3[] cloth, Vector3 joint)
+        {
+            float side = Mathf.Sign(joint.x);
+            Vector3 at = joint + new Vector3(side * 0.02f, 0f, 0f);
+            float top = cloth.Where(p => Mathf.Abs(p.x - at.x) < 0.04f && Mathf.Abs(p.z - at.z) < 0.05f && p.y < joint.y + 0.16f).Select(p => p.y).DefaultIfEmpty(joint.y + 0.06f).Max();
+            return new Vector3(at.x, top - 0.07f, at.z);
+        }
+
+        /// <summary>Texture that stores, for every texel of the outfit, where on the body it is.</summary>
+        static void MapOutfit(SkinnedMeshRenderer skin, string name)
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) return;
+            const int size = 256;
+            Directory.CreateDirectory(OutfitMaps);
+            var mesh = new Mesh();
+            skin.BakeMesh(mesh, true);
+            var world = mesh.vertices.Select(v => skin.transform.TransformPoint(v)).ToArray();
+            mesh.vertices = world;
+            var mat = new Material(Shader.Find("Hidden/SniperDuel/PositionMap"));
+            var rt = new RenderTexture(size, size, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
+            var cmd = new CommandBuffer();
+            cmd.SetRenderTarget(rt);
+            cmd.ClearRenderTarget(true, true, Color.clear);
+            for (int i = 0; i < mesh.subMeshCount; i++) cmd.DrawMesh(mesh, Matrix4x4.identity, mat, i, 0);
+            Graphics.ExecuteCommandBuffer(cmd);
+            RenderTexture.active = rt;
+            var tex = new Texture2D(size, size, TextureFormat.RGBAFloat, false, true);
+            tex.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+            RenderTexture.active = null;
+            var px = tex.GetPixels();
+            for (int pass = 0; pass < 6; pass++) // grow the islands so filtering never reads empty texels
+            {
+                var next = (Color[])px.Clone();
+                for (int y = 0; y < size; y++)
+                    for (int x = 0; x < size; x++)
+                    {
+                        if (px[y * size + x].a > 0f) continue;
+                        Color sum = Color.clear;
+                        int n = 0;
+                        for (int j = -1; j <= 1; j++)
+                            for (int i = -1; i <= 1; i++)
+                            {
+                                var c = px[(y + j + size) % size * size + (x + i + size) % size];
+                                if (c.a > 0f) { sum += c; n++; }
+                            }
+                        if (n > 0) { sum /= n; sum.a = 1f; next[y * size + x] = sum; }
+                    }
+                px = next;
+            }
+            // Raw half floats: texture importers would compress or gamma-correct the positions.
+            var raw = new Texture2D(size, size, TextureFormat.RGBAHalf, false, true);
+            raw.SetPixels(px);
+            File.WriteAllBytes($"{OutfitMaps}/{name}.bytes", raw.GetRawTextureData());
+            Object.DestroyImmediate(raw);
+            cmd.Release();
+            rt.Release();
+            foreach (var o in new Object[] { mesh, mat, rt, tex }) Object.DestroyImmediate(o);
         }
 
         // ------------------------------------------------------------------ content
 
         static void FillContent(GameContent c)
         {
-            c.rifleSkins = HeroCatalog.All.Select(h => new RifleSkin { id = h.Id, material = Load<Material>($"{Pack}/Materials/Rifle_{h.Name}.mat") }).ToList();
+            c.rifleSkins = HeroCatalog.All.Select(h => new RifleSkin { id = h.Id, material = Load<Material>($"{Pack}/Materials/Rifle_{h.Name}.mat"), color = Accent($"{Pack}/Weapons/Textures/SniperRifle_{h.Name}_C.png") }).ToList();
             c.riflePrefab = Prefab("Weapons/SniperRifle_Rook");
             c.props = new List<PropArt>
             {
@@ -129,7 +271,7 @@ namespace SniperDuel.EditorTools
                 Prop("barrier", "Barrier", Surface.Concrete), Prop("airunit", "AirUnit", Surface.Metal),
             };
             foreach (var kind in ArenaLayouts.PropKinds.Keys)
-                if (c.props.All(p => p.kind != kind)) Debug.LogWarning("[SniperDuel] No art for prop kind " + kind);
+                if (!ArenaLayouts.PropKinds[kind].Heavy && c.props.All(p => p.kind != kind)) Debug.LogWarning("[SniperDuel] No art for prop kind " + kind);
             c.barrelPrefab = Prefab("Props/FuelBarrel");
             c.barrelBroken = Prefab("Props/FuelBarrel_Break");
             c.roofTile = Prefab("Props/RoofTile");
@@ -169,6 +311,26 @@ namespace SniperDuel.EditorTools
             c.wallMaterial = c.chunkMaterial = c.debrisMaterial = brick;
             c.buildingMaterial = plaster;
             c.skylineMaterial = Shaded("M_Skyline", "SniperDuel/Skyline", m => { });
+            c.kitMaterial = Shaded("M_Kit", "SniperDuel/Kit", m => { });
+            c.outfitPaint = Shader.Find("Hidden/SniperDuel/OutfitPaint");
+            var plain = Load<Material>(Pack + "/Materials/Rook_Outfit.mat");
+            if (plain != null) c.outfitGlow = Shaded("M_OutfitGlow", plain.shader.name, m =>
+            {
+                m.CopyPropertiesFromMaterial(plain);
+                foreach (string n in new[] { "_BaseMap", "_MainTex", "_BumpMap", "_MetallicGlossMap", "_OcclusionMap" }) m.SetTexture(n, null); // set per hero
+                m.shaderKeywords = plain.shaderKeywords;
+                m.EnableKeyword("_EMISSION");
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                m.SetColor("_EmissionColor", Color.white);
+            });
+            c.waterMaterial = Shaded("M_Water", "SniperDuel/Water", m => { });
+            var sand = Tiled("M_Sand", "sand", 0.08f, 0.4f);
+            var sandstone = Tiled("M_Sandstone", "sandstone", 0.08f, 0.5f);
+            var snow = Tiled("M_Snow", "snow", 0.35f, 0.3f);
+            var cinder = Tiled("M_Cinder", "cinder", 0.2f, 0.5f);
+            var moss = Tiled("M_Moss", "moss", 0.12f, 0.45f);
+            var corrugated = Tiled("M_Corrugated", "corrugated", 0.35f, 0.5f);
+            var tile = Tiled("M_Tile", "tile", 0.75f, 0.5f);
             c.looks = new List<ArenaLook>
             {
                 new ArenaLook
@@ -179,15 +341,33 @@ namespace SniperDuel.EditorTools
                 },
                 new ArenaLook
                 {
-                    arenaId = "sunset", wall = plaster, building = brick, wallSurface = Surface.Concrete, sun = Hex("FFC38A"), sunIntensity = 1.8f, sunAngles = new Vector3(24f, 48f, 0f),
+                    arenaId = "harbor", wall = corrugated, ground = concreteWall, building = concreteWall, wallSurface = Surface.Metal, sun = Hex("FFC38A"), sunIntensity = 1.8f, sunAngles = new Vector3(24f, 48f, 0f),
                     ambientSky = Hex("A79FC4"), ambientEquator = Hex("B99A86"), ambientGround = Hex("6A5650"), haze = Hex("F5C9A4"),
                     sky = Sky("M_Sky_Sunset", "4A6FB0", "FFC894", "F5C9A4", "FFE3C2", "D9909A", 0.5f, "FFC878"),
                 },
                 new ArenaLook
                 {
-                    arenaId = "dusk", wall = concreteWall, building = brick, wallSurface = Surface.Concrete, sun = Hex("C9CCFF"), sunIntensity = 1.35f, sunAngles = new Vector3(38f, -60f, 0f),
-                    ambientSky = Hex("7F8CC4"), ambientEquator = Hex("8C82A6"), ambientGround = Hex("4E4A63"), haze = Hex("A99CC8"),
-                    sky = Sky("M_Sky_Dusk", "26356F", "D9A3B8", "A99CC8", "E9C6DA", "6E6A9E", 0.6f, "FFC0B0"),
+                    arenaId = "desert", wall = sandstone, ground = sand, building = sandstone, wallSurface = Surface.Brick, sun = Hex("FFE3B0"), sunIntensity = 1.95f, sunAngles = new Vector3(52f, 34f, 0f),
+                    ambientSky = Hex("9FBCDD"), ambientEquator = Hex("C79E78"), ambientGround = Hex("8A5E40"), haze = Hex("EFCFA6"),
+                    sky = Sky("M_Sky_Desert", "2D7FCB", "F3D9B0", "EFCFA6", "FFF6E6", "E8C8A4", 0.3f, "FFF0C4"),
+                },
+                new ArenaLook
+                {
+                    arenaId = "snow", wall = cinder, ground = snow, building = cinder, wallSurface = Surface.Concrete, sun = Hex("FFF2E0"), sunIntensity = 1.35f, sunAngles = new Vector3(30f, -48f, 0f),
+                    ambientSky = Hex("A9C2E6"), ambientEquator = Hex("A8B8CC"), ambientGround = Hex("8E9DB2"), haze = Hex("D5E3F0"),
+                    sky = Sky("M_Sky_Snow", "6D9FD0", "DCE8F3", "D5E3F0", "FFFFFF", "C3D2E2", 0.72f, "FFF4DE"),
+                },
+                new ArenaLook
+                {
+                    arenaId = "jungle", wall = moss, ground = moss, building = moss, wallSurface = Surface.Concrete, sun = Hex("FFF0B8"), sunIntensity = 1.65f, sunAngles = new Vector3(50f, 28f, 0f),
+                    ambientSky = Hex("A6C8B0"), ambientEquator = Hex("8FA47C"), ambientGround = Hex("4F5E40"), haze = Hex("BFDCC0"),
+                    sky = Sky("M_Sky_Jungle", "4C9FC4", "D6EBC8", "BFDCC0", "FFFFF0", "B9D4BE", 0.55f, "FFF6C8"),
+                },
+                new ArenaLook
+                {
+                    arenaId = "neon", wall = concreteWall, ground = tile, building = tile, wallSurface = Surface.Concrete, sun = Hex("A9B4FF"), sunIntensity = 1.15f, sunAngles = new Vector3(42f, -58f, 0f),
+                    ambientSky = Hex("6670B8"), ambientEquator = Hex("8A5F9E"), ambientGround = Hex("3E3560"), haze = Hex("4A3A78"),
+                    sky = Sky("M_Sky_Night", "0D1236", "5C3F8C", "4A3A78", "8E6BC0", "2C2A5E", 0.45f, "C9D4FF"),
                 },
             };
             EditorUtility.SetDirty(c);
@@ -198,12 +378,14 @@ namespace SniperDuel.EditorTools
 
         static Color Hex(string hex) => ColorUtility.TryParseHtmlString("#" + hex, out var c) ? c : Color.magenta;
 
-        static Material Tiled(string name, string texture, float smoothness) => Shaded(name, "Universal Render Pipeline/Lit", m =>
+        /// <param name="scale">Repeats per metre.</param>
+        static Material Tiled(string name, string texture, float smoothness, float scale = 1f) => Shaded(name, "Universal Render Pipeline/Lit", m =>
         {
             m.SetTexture("_BaseMap", Load<Texture2D>($"{Root}/Textures/{texture}_C.png"));
             var normal = Load<Texture2D>($"{Root}/Textures/{texture}_N.png");
             m.SetTexture("_BumpMap", normal);
             CoreUtils.SetKeyword(m, "_NORMALMAP", normal != null);
+            m.SetTextureScale("_BaseMap", Vector2.one * scale);
             m.SetFloat("_Smoothness", smoothness);
             m.enableInstancing = true;
         });
@@ -236,6 +418,84 @@ namespace SniperDuel.EditorTools
 
         // ------------------------------------------------------------------ portraits
 
+        /// <summary>The pack's rifle as one plain mesh in gun space, its stub of a stock drawn out to full length.</summary>
+        static void BuildScout()
+        {
+            var go = Object.Instantiate(HeroLibrary.Prefab(HeroCatalog.DefaultHeroId));
+            try
+            {
+                var m = go.GetComponent<HeroModel>();
+                var skin = (SkinnedMeshRenderer)m.rifle.First(r => r.name.EndsWith("LOD0"));
+                var mesh = new Mesh { name = "Scout" };
+                skin.BakeMesh(mesh, true);
+                Quaternion toGun = Quaternion.Inverse(m.muzzle.localRotation);
+                Transform weapon = m.muzzle.parent;
+                const float hand = -0.13f;
+                var v = mesh.vertices;
+                var n = mesh.normals;
+                for (int i = 0; i < v.Length; i++) v[i] = toGun * weapon.InverseTransformPoint(skin.transform.TransformPoint(v[i]));
+                float stretch = (hand - RifleFactory.Butt) / (hand - v.Min(p => p.z));
+                for (int i = 0; i < v.Length; i++)
+                {
+                    n[i] = (toGun * weapon.InverseTransformDirection(skin.transform.TransformDirection(n[i]))).normalized;
+                    if (v[i].z >= hand) continue;
+                    v[i].z = hand + (v[i].z - hand) * stretch;
+                    n[i] = new Vector3(n[i].x, n[i].y, n[i].z / stretch).normalized;
+                }
+                mesh.vertices = v;
+                mesh.normals = n;
+                mesh.boneWeights = null;
+                mesh.bindposes = null;
+                mesh.RecalculateBounds();
+                mesh.RecalculateTangents();
+                Directory.CreateDirectory("Assets/_Project/Resources/Weapons");
+                AssetDatabase.Refresh();
+                AssetDatabase.CreateAsset(mesh, ScoutMesh);
+                Debug.Log($"[SniperDuel] Scout rifle: {v.Length} vertices, {mesh.triangles.Length / 3} triangles, {mesh.bounds}");
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
+
+        const string ScoutMesh = "Assets/_Project/Resources/" + RifleFactory.PackMesh + ".asset";
+
+        const string Maps = Root + "/Resources/Maps";
+
+        /// <summary>One picture per map for the menus. Opens empty scenes, so only from the command line or the menu item.</summary>
+        static void BuildMapPictures(GameContent content)
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) { Debug.LogWarning("[SniperDuel] No graphics device, map pictures skipped."); return; }
+            Directory.CreateDirectory(Maps);
+            foreach (string id in ArenaLayouts.All)
+            {
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                var sun = new GameObject("Sun").AddComponent<Light>();
+                sun.type = LightType.Directional;
+                sun.shadows = LightShadows.Soft;
+                var arena = ArenaView.Create(content);
+                arena.Build(id, ArenaLayouts.Walls(id), ArenaLayouts.Barrels(id), ArenaLayouts.Props(id));
+                foreach (var p in Object.FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None)) p.Simulate(4f, true, true);
+                var cam = new GameObject("Cam").AddComponent<Camera>();
+                cam.farClipPlane = 320f;
+                cam.fieldOfView = 44f;
+                cam.transform.position = new Vector3(-3.4f, 4.4f, -20f);
+                cam.transform.LookAt(new Vector3(1.2f, 1.7f, 6f));
+                var rt = new RenderTexture(1024, 512, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 8 };
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                RenderTexture.active = null;
+                cam.targetTexture = null;
+                File.WriteAllBytes($"{Maps}/{id}.jpg", tex.EncodeToJPG(90));
+                Object.DestroyImmediate(tex);
+                rt.Release();
+            }
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            AssetDatabase.Refresh();
+            Debug.Log("[SniperDuel] Map pictures built.");
+        }
+
         static void BuildPortraits()
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) { Debug.LogWarning("[SniperDuel] No graphics device, portraits skipped."); return; }
@@ -244,7 +504,7 @@ namespace SniperDuel.EditorTools
             {
                 foreach (var hero in HeroCatalog.All)
                 {
-                    var tex = studio.Shoot(hero.Name, "Lobby_Idle", 0.5f, 24f, h => (h + new Vector3(0f, -0.13f, 1.35f), h + new Vector3(0f, -0.13f, 0f)), 30f);
+                    var tex = studio.Shoot(hero.Name, "Idle_Ready", 0.5f, 24f, h => (h + new Vector3(0f, -0.13f, 1.35f), h + new Vector3(0f, -0.13f, 0f)), 30f);
                     File.WriteAllBytes($"{Portraits}/{hero.Name}.png", tex.EncodeToPNG());
                     Object.DestroyImmediate(tex);
                 }
@@ -322,11 +582,13 @@ namespace SniperDuel.EditorTools
     /// <summary>Import settings for the project's own generated textures, icons, portraits and audio.</summary>
     sealed class ProjectImport : AssetPostprocessor
     {
+        public override uint GetVersion() => 2;
+
         void OnPreprocessTexture()
         {
             if (!assetPath.StartsWith("Assets/_Project/")) return;
             var t = (TextureImporter)assetImporter;
-            if (assetPath.Contains("/Resources/UI/") || assetPath.Contains("/Resources/Portraits/"))
+            if (assetPath.Contains("/Resources/UI/") || assetPath.Contains("/Resources/Portraits/") || assetPath.Contains("/Resources/Maps/"))
             {
                 t.textureType = TextureImporterType.Sprite;
                 t.spriteImportMode = SpriteImportMode.Single;
@@ -336,9 +598,17 @@ namespace SniperDuel.EditorTools
                 t.ReadTextureSettings(s);
                 s.spriteMeshType = SpriteMeshType.FullRect; // needed for slicing
                 t.SetTextureSettings(s);
-                if (assetPath.EndsWith("/panel_round.png")) t.spriteBorder = Vector4.one * 32f;
-                if (assetPath.EndsWith("/panel_slant.png")) t.spriteBorder = new Vector4(40f, 16f, 40f, 16f);
-                if (assetPath.Contains("panel_") || assetPath.Contains("gradient")) t.textureCompression = TextureImporterCompression.Uncompressed;
+                string file = System.IO.Path.GetFileNameWithoutExtension(assetPath);
+                switch (file)
+                {
+                    case "panel_round": case "shadow": t.spriteBorder = Vector4.one * 32f; break;
+                    case "btn": case "card": case "frame": t.spriteBorder = Vector4.one * 40f; break;
+                    case "ribbon": t.spriteBorder = new Vector4(44f, 22f, 44f, 22f); break;
+                    case "pill": case "pill_shine": t.spriteBorder = new Vector4(32f, 0f, 32f, 0f); break;
+                }
+                if (file == "stripes") t.wrapMode = TextureWrapMode.Repeat;
+                // Small and seen on every screen: block compression would show on the outlines.
+                if (assetPath.Contains("/Resources/UI/")) t.textureCompression = TextureImporterCompression.Uncompressed;
             }
             else if (assetPath.Contains("/Textures/"))
             {

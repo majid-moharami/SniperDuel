@@ -15,6 +15,8 @@ namespace SniperDuel.Gameplay
     {
         public string PropId { get; private set; }
         public bool Broken { get; private set; }
+        /// <summary>Armoured: bullets don't get through.</summary>
+        public bool Heavy { get; private set; }
         public Surface Surface { get; private set; }
         public int Hp { get; private set; }
         public int MaxHp { get; private set; }
@@ -23,6 +25,7 @@ namespace SniperDuel.Gameplay
         public Transform DecalRoot => whole != null ? whole.transform : null;
 
         PropArt art;
+        Material kit;
         GameObject whole;
         Collider box;
         float shake;
@@ -36,6 +39,7 @@ namespace SniperDuel.Gameplay
             go.transform.SetPositionAndRotation(new Vector3(s.X, 0f, s.Z), Quaternion.Euler(0f, s.Yaw, 0f));
             var view = go.AddComponent<PropView>();
             view.PropId = s.PropId;
+            view.Heavy = kind.Heavy;
             view.Hp = s.Hp;
             view.MaxHp = s.MaxHp;
             view.art = content.GetProp(s.Kind);
@@ -46,7 +50,13 @@ namespace SniperDuel.Gameplay
             box.center = new Vector3(0f, kind.Height * 0.5f, 0f);
             view.box = box;
 
-            if (view.art != null && view.art.whole != null)
+            if (kind.Heavy)
+            {
+                view.Surface = Surface.Metal;
+                view.kit = content.Kit;
+                view.whole = PropFactory.Create(s.Kind, go.transform, view.kit);
+            }
+            else if (view.art != null && view.art.whole != null)
             {
                 view.whole = Instantiate(view.art.whole, go.transform);
                 foreach (var c in view.whole.GetComponentsInChildren<Collider>()) Destroy(c);
@@ -105,7 +115,8 @@ namespace SniperDuel.Gameplay
             if (!cosmetic) return;
             Sfx.Play("prop_break", 1f, transform.position);
             Fx.Instance?.Collapse(transform.position);
-            if (art != null && art.broken != null)
+            if (Heavy) PropFactory.Wreck(transform, 1.4f, 1.2f, kit);
+            else if (art != null && art.broken != null)
             {
                 var wreck = Instantiate(art.broken, transform);
                 wreck.transform.localPosition = whole.transform.localPosition;

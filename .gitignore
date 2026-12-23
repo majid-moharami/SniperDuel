@@ -49,6 +49,9 @@ client/Assets/BreaklineAssets/**/*.fbx
 client/Assets/BreaklineAssets/**/*.png
 # Rendered from the art pack by "Sniper Duel/Build Hero & Prop Assets" (ArtBuilder), same rule.
 client/Assets/_Project/Resources/Portraits/*.png
+client/Assets/_Project/Resources/OutfitMaps/*.bytes
+client/Assets/_Project/Resources/Weapons/*.asset
+client/Assets/_Project/Resources/Maps/*.jpg
 # Generated media; the copies the game uses live in client/Assets/_Project.
 tools/media/out/
 

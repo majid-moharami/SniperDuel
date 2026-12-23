@@ -4,6 +4,7 @@
 
 interface BotBrain {
     targetX: number;
+    targetZ: number;
     crouch: boolean;
     moveAccumulator: number;
     peekAt: number;          // clock time to stand up briefly, -1 = never this turn
@@ -29,6 +30,7 @@ function createBotBrain(trophies: number): BotBrain {
     const skill = Math.min(1, Math.max(0, trophies / 2000));
     return {
         targetX: 0,
+        targetZ: 0,
         crouch: false,
         moveAccumulator: 0,
         peekAt: -1,
@@ -47,32 +49,34 @@ function createBotBrain(trophies: number): BotBrain {
     };
 }
 
+interface BotSpot { x: number; z: number; crouch: boolean; }
+
 /** Cover candidates behind the bot's own walls and unbroken props (x and whether to crouch), from the arena layout. */
-function botCoverSpots(state: DuelState, side: number): { x: number, crouch: boolean }[] {
-    const spots: { x: number, crouch: boolean }[] = [];
+function botCoverSpots(state: DuelState, side: number): BotSpot[] {
+    const spots: BotSpot[] = [];
     for (let i = 0; i < state.walls.length; i++) {
         const w = state.walls[i];
         if (w.side !== side) continue;
-        addCoverSpots(spots, w.x, w.width, w.height);
+        addCoverSpots(spots, side, w.x, w.z, w.width, w.height, w.thickness);
     }
     for (let i = 0; i < state.props.length; i++) {
         const p = state.props[i];
         if (p.side !== side || p.broken) continue;
-        addCoverSpots(spots, p.x, PROP_KINDS[p.kind].width, PROP_KINDS[p.kind].height);
+        addCoverSpots(spots, side, p.x, p.z, PROP_KINDS[p.kind].width, PROP_KINDS[p.kind].height, PROP_KINDS[p.kind].depth);
     }
     return spots;
 }
 
-function addCoverSpots(spots: { x: number, crouch: boolean }[], x: number, width: number, height: number) {
+function addCoverSpots(spots: BotSpot[], side: number, x: number, z: number, width: number, height: number, depth: number) {
     if (height < 1) return;   // too low even when crouching
     const half = width * 0.5 - 0.35;
-    for (let k = -1; k <= 1; k++) spots.push({ x: clamp(x + k * half * 0.6, -DUEL_CONFIG.laneHalfWidth, DUEL_CONFIG.laneHalfWidth), crouch: height < 1.9 });
+    for (let k = -1; k <= 1; k++) spots.push({ x: clamp(x + k * half * 0.6, -DUEL_CONFIG.laneHalfWidth, DUEL_CONFIG.laneHalfWidth), z: z + (side === 0 ? -1 : 1) * (depth * 0.5 + 0.7), crouch: height < 1.9 });
 }
 
 function botChooseCover(state: DuelState, bot: PlayerRt) {
     const brain = state.bot!;
     const spots = botCoverSpots(state, bot.side);
-    if (spots.length === 0) { brain.targetX = bot.x; return; }
+    if (spots.length === 0) { brain.targetX = bot.x; brain.targetZ = bot.z; return; }
     let best = spots[0], bestScore = -1e9;
     for (let i = 0; i < spots.length; i++) {
         const s = spots[i];
@@ -80,13 +84,14 @@ function botChooseCover(state: DuelState, bot: PlayerRt) {
         for (let b = 0; b < state.barrels.length; b++) {
             const br = state.barrels[b];
             if (br.exploded) continue;
-            const dz = br.z - sideZ(bot.side), dx = br.x - s.x;
+            const dz = br.z - s.z, dx = br.x - s.x;
             if (dx * dx + dz * dz < br.blastRadius * br.blastRadius) score -= 1.5;
         }
         if (!s.crouch) score += 0.4;
         if (score > bestScore) { bestScore = score; best = s; }
     }
     brain.targetX = best.x;
+    brain.targetZ = best.z;
     brain.crouch = best.crouch;
 }
 
@@ -122,17 +127,19 @@ function botTick(state: DuelState, dispatcher: nkruntime.MatchDispatcher, dt: nu
             if (brain.peekAt > 0 && state.clock >= brain.peekAt) { brain.peekUntil = state.clock + 0.8 + Math.random() * 0.8; brain.peekAt = -1; }
             if (state.clock >= brain.relocateAt) { brain.relocateAt = state.clock + 5 + Math.random() * 5; botChooseCover(state, bot); }
         }
-        if (bot.medkits > 0 && bot.hp <= 60 && state.clock >= brain.medkitAt) useGadget(state, dispatcher, bot, Gadget.MEDKIT, 0);
+        if (bot.medkits > 0 && bot.hp <= 60 && state.clock >= brain.medkitAt) useGadget(state, dispatcher, bot, Gadget.MEDKIT, 0, 0);
         if (brain.wantsSmoke && phase === Phase.AIMING_SHOOTING_PHASE) {
             brain.wantsSmoke = false;
-            useGadget(state, dispatcher, bot, Gadget.SMOKE, 0);
+            useGadget(state, dispatcher, bot, Gadget.SMOKE, 0, 0);
         }
         const step = 3.6 * dt;
-        const dx = brain.targetX - bot.x;
-        const newX = Math.abs(dx) <= step ? brain.targetX : bot.x + (dx > 0 ? step : -step);
+        const dx = brain.targetX - bot.x, dz = brain.targetZ - bot.z;
+        const share = Math.min(1, step / (Math.sqrt(dx * dx + dz * dz) || 1));
+        const next = resolveMove(bot.side, bot.x + dx * share, bot.z + dz * share, state.walls, state.props, state.barrels);
         const stance = brain.crouch && state.clock >= brain.peekUntil ? Stance.CROUCH : Stance.STAND;
-        if (newX !== bot.x || stance !== bot.stance) {
-            bot.x = newX;
+        if (next.x !== bot.x || next.z !== bot.z || stance !== bot.stance) {
+            bot.x = next.x;
+            bot.z = next.z;
             bot.stance = stance;
             if (!defenderHidden(state)) revealDefender(state, dispatcher);
         }
@@ -148,7 +155,7 @@ function botTick(state: DuelState, dispatcher: nkruntime.MatchDispatcher, dt: nu
         if (brain.fragAt < 0) brain.fragAt = state.clock + 0.5 + Math.random() * 2;
         else if (state.clock >= brain.fragAt) {
             brain.wantsFrag = false;
-            useGadget(state, dispatcher, bot, Gadget.FRAG, state.shownX + (Math.random() * 2 - 1) * 0.8);
+            useGadget(state, dispatcher, bot, Gadget.FRAG, state.shownX + (Math.random() * 2 - 1) * 0.8, state.shownZ);
         }
     }
 
@@ -163,14 +170,19 @@ function botTick(state: DuelState, dispatcher: nkruntime.MatchDispatcher, dt: nu
     if (state.shotsLeft <= 0) return;
     if (brain.thinkUntil < 0) brain.thinkUntil = state.clock + 1.2 + Math.random() * 2;
 
-    if (!brain.aimTarget) brain.aimTarget = botPickTarget(state, human);
+    if (!brain.aimTarget) {
+        brain.aimTarget = botPickTarget(state, human);
+        const spread = brain.spreadDeg * (state.smokeLeft > 0 ? BOT_SMOKE_SPREAD : 1) * Math.PI / 180 * Math.abs(brain.aimTarget[2] - eye[2]);
+        brain.aimTarget[0] += (Math.random() * 2 - 1) * spread;
+        brain.aimTarget[1] += (Math.random() * 2 - 1) * spread * 0.6;
+    }
+    // The aim error is part of the target, so the laser everyone sees is exactly where the bullet will go.
     const wanted = normalize([brain.aimTarget[0] - eye[0], brain.aimTarget[1] - eye[1], brain.aimTarget[2] - eye[2]]);
     brain.aimDir = rotateTowards(brain.aimDir, wanted, 0.9 * dt);
     dispatcher.broadcastMessage(OpCode.AIM_UPDATE, JSON.stringify({ userId: bot.userId, origin: eye, dir: brain.aimDir }), presencesOf(state, null, bot.userId), null, false);
 
-    if (state.clock < brain.thinkUntil || angleBetween(brain.aimDir, wanted) > 2) return;
-    const spread = brain.spreadDeg * (state.smokeLeft > 0 ? BOT_SMOKE_SPREAD : 1) * Math.PI / 180;
-    const dir = normalize([wanted[0] + (Math.random() * 2 - 1) * spread, wanted[1] + (Math.random() * 2 - 1) * spread * 0.6, wanted[2]]);
+    if (state.clock < brain.thinkUntil || angleBetween(brain.aimDir, wanted) > 0.05) return;
+    const dir = brain.aimDir;
     brain.awaitingReportSince = state.clock;
     const humanPresence = human.presence ? [human.presence] : null;
     if (!humanPresence) {
@@ -191,8 +203,8 @@ function botOnShotResolved(state: DuelState) {
 
 function botPickTarget(state: DuelState, human: PlayerRt): number[] {
     // Aim at what the bot was shown, not at the real position, so smoke blinds it like a human.
-    const hx = state.shownX, hz = sideZ(human.side);
-    const crouched = state.shownStance === Stance.CROUCH;
+    const hx = state.shownX, hz = state.shownZ;
+    const crouched = state.shownStance === Stance.CROUCH, prone = state.shownStance === Stance.PRONE;
     // Barrel near the target? Use it sometimes.
     for (let i = 0; i < state.barrels.length; i++) {
         const b = state.barrels[i];
@@ -201,7 +213,8 @@ function botPickTarget(state: DuelState, human: PlayerRt): number[] {
         if (dx * dx + dz * dz < b.blastRadius * b.blastRadius * 0.8 && Math.random() < 0.4) return [b.x, b.y, b.z];
     }
     const head = Math.random() < state.bot!.headshotBias;
-    return [hx, crouched ? (head ? 0.95 : 0.6) : (head ? 1.65 : 1.15), hz];
+    if (prone) return [hx, head ? 0.42 : 0.22, hz];
+    return [hx, crouched ? (head ? 1.17 : 0.7) : (head ? 1.65 : 1.15), hz];
 }
 
 // ------------------------------------------------------------------------- vector helpers

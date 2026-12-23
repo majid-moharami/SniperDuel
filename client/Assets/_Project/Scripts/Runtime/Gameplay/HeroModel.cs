@@ -18,6 +18,16 @@ namespace SniperDuel.Gameplay
         public Renderer[] rifle;
         public Renderer[] renderers;
         public SkinnedMeshRenderer[] faces;
+        [Header("Outfits")]
+        public Renderer[] outfit;
+        public Renderer hair;
+        [Tooltip("Anchors with the model's own axes, for gear made in code.")]
+        public Transform headAnchor, backAnchor, shoulderL, shoulderR;
+        public Vector3 headSize = new Vector3(0.17f, 0.24f, 0.21f);
+        public Vector3 eyes;                    // middle of the eyes, relative to headAnchor
+        public bool hat;                        // the original outfit already covers the head
+        [NonSerialized] public Material ownOutfit;
+        [NonSerialized] public readonly List<GameObject> gear = new List<GameObject>();
 
         /// <summary>Clip events such as Fire, EjectCasing, FootL, BodyDown. Presentation only.</summary>
         public event Action<string> AnimEvent;
@@ -28,7 +38,17 @@ namespace SniperDuel.Gameplay
         string playing;
         float baseSpeed = 1f;
         float oneShotLeft;
-        bool hold;
+        bool hold, soft;
+        // Celebration: a hop with bent knees on top of the pose, because the clip itself stands still.
+        bool cheering;
+        float cheerTime;
+        Vector3 home;
+        readonly Transform[] thighs = new Transform[2], calves = new Transform[2], feet = new Transform[2];
+        Transform armUp;
+        Transform[] armR, armL;     // shoulder, elbow, hand
+        GameObject gun;
+        string gunId;
+        Vector3 packMuzzle;
         Vector3 aimDir;
         float aimWeight, aimWanted;
         float blinkTimer = 2f, blinkPhase = -1f;
@@ -36,11 +56,30 @@ namespace SniperDuel.Gameplay
 
         public bool Busy => hold || oneShotLeft > 0f;
         public string Playing => playing;
+        /// <summary>Bones used for the hitboxes, so what you see is what you hit.</summary>
+        public Transform Pelvis { get; private set; }
+        public Transform FootL => feet[0];
+        public Transform FootR => feet[1];
 
         void Awake()
         {
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            home = transform.localPosition;
+            foreach (var t in GetComponentsInChildren<Transform>(true))
+                switch (t.name)
+                {
+                    case "pelvis": Pelvis = t; break;
+                    case "thigh_l": thighs[0] = t; break;
+                    case "thigh_r": thighs[1] = t; break;
+                    case "calf_l": calves[0] = t; break;
+                    case "calf_r": calves[1] = t; break;
+                    case "foot_l": feet[0] = t; break;
+                    case "foot_r": feet[1] = t; break;
+                    case "upperarm_r": armUp = t; break;
+                }
+            // Imported bounds fit the standing pose; lying down, parts of the hero would be culled.
+            foreach (var r in GetComponentsInChildren<SkinnedMeshRenderer>(true)) r.updateWhenOffscreen = true;
         }
 
         void OnEnable()
@@ -77,17 +116,46 @@ namespace SniperDuel.Gameplay
         }
 
         /// <param name="holdLast">Stay on the last frame (deaths, victory poses).</param>
-        public void PlayOnce(string state, float fade = 0.08f, bool holdLast = false)
+        /// <param name="yields">A transition that moving may cut short.</param>
+        public void PlayOnce(string state, float fade = 0.08f, bool holdLast = false, float speed = 1f, bool yields = false)
         {
             float len = Length(state);
             if (len <= 0f || hold && !holdLast) return;
             hold = holdLast;
-            oneShotLeft = len - 0.12f;
-            Go(state, fade, 1f);
+            soft = yields;
+            oneShotLeft = len / speed - 0.12f;
+            Go(state, fade, speed);
+        }
+
+        /// <summary>Drops a transition clip, e.g. when the player starts to walk while kneeling down.</summary>
+        public void Interrupt()
+        {
+            if (soft && !hold) oneShotLeft = 0f;
+        }
+
+        /// <summary>Rifle held high in one hand, hopping with joy.</summary>
+        public void Cheer()
+        {
+            hold = false;
+            PlayOnce("Victory", 0.2f, true);
+            Shape("Blink_L", 0f);
+            Shape("Blink_R", 0f);
+            SetExpression("Smile", 100f);
+            cheering = true;
+            cheerTime = -0.9f; // the rifle goes up first
+        }
+
+        void StopCheer()
+        {
+            if (!cheering) return;
+            cheering = false;
+            transform.localPosition = home;
+            SetExpression("Smile", 0f);
         }
 
         public void ReleaseHold()
         {
+            StopCheer();
             hold = false;
             oneShotLeft = 0f;
             Go(baseState, 0.2f, baseSpeed);
@@ -113,6 +181,25 @@ namespace SniperDuel.Gameplay
         {
             if (m == null) return;
             foreach (var r in rifle) r.sharedMaterial = m;
+        }
+
+        /// <summary>Puts a rifle in the hero's hands: its own shape for each weapon, painted with the skin.</summary>
+        /// <param name="skin">Skin for the art pack's rifle.</param>
+        /// <param name="kit">Painted material for the rifles built in code.</param>
+        public void SetWeapon(string weaponId, Material skin, Material kit)
+        {
+            SetRifleSkin(skin);
+            if (muzzle == null) return;
+            if (packMuzzle == Vector3.zero) packMuzzle = muzzle.localPosition;
+            if (gun != null && gunId == weaponId) { gun.GetComponent<Renderer>().sharedMaterial = weaponId == RifleFactory.PackRifle ? skin : kit; return; }
+            if (gun != null) Destroy(gun);
+            gunId = weaponId;
+            gun = RifleFactory.Create(weaponId, muzzle.parent, weaponId == RifleFactory.PackRifle ? skin : kit, out Vector3 tip);
+            foreach (var r in rifle) r.enabled = gun == null;
+            if (gun == null) { muzzle.localPosition = packMuzzle; return; }
+            gun.layer = gameObject.layer;
+            gun.transform.localRotation = muzzle.localRotation;
+            muzzle.localPosition = muzzle.localRotation * tip;
         }
 
         /// <summary>Blend shape weight 0..100, e.g. Smile, Angry, Pain. Applied to every mesh that has it so brows and lashes follow.</summary>
@@ -152,15 +239,89 @@ namespace SniperDuel.Gameplay
             }
         }
 
+        void ApplyCheer()
+        {
+            cheerTime += Time.deltaTime;
+            if (cheerTime < 0f || thighs[0] == null || calves[0] == null || feet[0] == null) return;
+            // Three hops, a short breather, and again.
+            float beat = cheerTime % 3.2f, hop = beat < 2.1f ? beat / 0.7f % 1f : 0f;
+            float air = hop > 0.35f && hop < 0.85f ? Mathf.Sin((hop - 0.35f) / 0.5f * Mathf.PI) : 0f;
+            float bend = hop < 0.35f ? Mathf.Sin(hop / 0.35f * Mathf.PI) * 34f : hop > 0.85f ? Mathf.Sin((hop - 0.85f) / 0.15f * Mathf.PI) * 14f : air * 10f;
+            if (beat >= 2.1f) bend = 0f;
+            Vector3 right = transform.right;
+            float leg = Vector3.Distance(thighs[0].position, calves[0].position) + Vector3.Distance(calves[0].position, feet[0].position);
+            for (int i = 0; i < 2; i++)
+            {
+                thighs[i].rotation = Quaternion.AngleAxis(-bend, right) * thighs[i].rotation;
+                calves[i].rotation = Quaternion.AngleAxis(bend * 2f, right) * calves[i].rotation;
+                feet[i].rotation = Quaternion.AngleAxis(-bend, right) * feet[i].rotation;
+            }
+            float drop = air > 0f ? 0f : leg * (1f - Mathf.Cos(bend * Mathf.Deg2Rad));
+            transform.localPosition = home + Vector3.up * (air * 0.2f - drop);
+            float wave = Mathf.Sin(cheerTime * 9f);
+            if (armUp != null) armUp.rotation = Quaternion.AngleAxis(wave * 7f, right) * armUp.rotation;
+            if (spine != null) spine.rotation = Quaternion.AngleAxis(Mathf.Sin(cheerTime * 4.5f) * 5f, transform.forward) * spine.rotation;
+        }
+
         void LateUpdate()
         {
+            if (cheering) { ApplyCheer(); return; }
             aimWeight = Mathf.MoveTowards(aimWeight, hold ? 0f : aimWanted, Time.deltaTime * 6f);
+            Aim();
+            FitArms();
+        }
+
+        void Aim()
+        {
             if (aimWeight <= 0f || spine == null || muzzle == null || aimDir == Vector3.zero) return;
             var turn = Quaternion.FromToRotation(muzzle.forward, aimDir);
             turn.ToAngleAxis(out float angle, out Vector3 axis);
             if (angle > 180f) angle -= 360f;
             if (float.IsInfinity(axis.x) || Mathf.Abs(angle) > 60f) return; // clip is not an aiming pose
             spine.rotation = Quaternion.AngleAxis(angle * aimWeight, axis) * spine.rotation;
+        }
+
+        /// <summary>
+        /// The clips were made for a rifle with a very short stock. With a full one, both hands move forward along the
+        /// rifle, so the butt rests against the shoulder instead of inside it. Only while the rifle is held that way.
+        /// </summary>
+        public void FitArms()
+        {
+            if (gun == null || muzzle == null) return;
+            if (armR == null)
+            {
+                Transform Bone(string n) => Array.Find(GetComponentsInChildren<Transform>(true), t => t.name == n);
+                armR = new[] { Bone("upperarm_r"), Bone("lowerarm_r"), Bone("hand_r") };
+                armL = new[] { Bone("upperarm_l"), Bone("lowerarm_l"), Bone("hand_l") };
+            }
+            if (Array.IndexOf(armR, null) >= 0 || Array.IndexOf(armL, null) >= 0) return;
+            const float Longer = 0.11f, Slide = 0.03f;
+            Vector3 InGun(Transform t) => Quaternion.Inverse(muzzle.localRotation) * muzzle.parent.InverseTransformPoint(t.position);
+            Vector3 s = InGun(armR[0]), h = InGun(armL[2]);
+            float shoulder = 1f - Mathf.SmoothStep(0f, 1f, (new Vector2(s.x, s.y - 0.03f).magnitude - 0.24f) / 0.12f);
+            if (s.z > -0.1f) shoulder = 0f;
+            float fore = h.z < 0.05f || h.z > 0.45f ? 0f : 1f - Mathf.SmoothStep(0f, 1f, (new Vector2(h.x + 0.03f, h.y + 0.02f).magnitude - 0.08f) / 0.1f);
+            Vector3 along = muzzle.forward;
+            Reach(armR, armR[2].position + along * (Longer * shoulder));
+            if (fore > 0f) Reach(armL, armL[2].position + along * ((Longer * shoulder - Slide) * fore));
+        }
+
+        /// <summary>Bends shoulder and elbow so the hand gets to a point; the hand keeps its rotation, the elbow its side.</summary>
+        static void Reach(Transform[] arm, Vector3 to)
+        {
+            Transform a = arm[0], b = arm[1], c = arm[2];
+            Quaternion hand = c.rotation;
+            float upper = Vector3.Distance(a.position, b.position), lower = Vector3.Distance(b.position, c.position);
+            Vector3 dir = to - a.position;
+            float d = Mathf.Clamp(dir.magnitude, Mathf.Abs(upper - lower) + 0.01f, (upper + lower) * 0.997f);
+            dir.Normalize();
+            Vector3 elbow = Vector3.ProjectOnPlane(b.position - a.position, dir).normalized;
+            float cos = Mathf.Clamp((upper * upper + d * d - lower * lower) / (2f * upper * d), -1f, 1f);
+            Vector3 bend = dir * (cos * upper) + elbow * (Mathf.Sqrt(1f - cos * cos) * upper);
+            to = a.position + dir * d;
+            a.rotation = Quaternion.FromToRotation(b.position - a.position, bend) * a.rotation;
+            b.rotation = Quaternion.FromToRotation(c.position - b.position, to - b.position) * b.rotation;
+            c.rotation = hand;
         }
     }
 }

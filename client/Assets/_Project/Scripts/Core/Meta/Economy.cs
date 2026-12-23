@@ -131,6 +131,11 @@ namespace SniperDuel.Meta
         public Dictionary<string, int> WeaponLevels = new Dictionary<string, int>();
         public List<string> UnlockedHeroes = new List<string>();
         public List<string> UnlockedSkins = new List<string>();
+        public int BestStreak, Shots, Hits, Headshots, Damage, CoverBroken;     // lifetime totals
+        public Dictionary<string, string> Outfits = new Dictionary<string, string>(); // what each hero wears; missing = original
+        public List<string> UnlockedOutfits = new List<string>();                 // "hero:style"
+        public string FrameId = "steel", TitleId = "rookie", BannerId = "sky";
+        public string AvatarId = "hero:" + HeroCatalog.DefaultHeroId;             // or "photo": a picture kept on this device
         public int DailyDay, DailyStreak, Day;
         public List<MissionState> Missions = new List<MissionState>();
 
@@ -138,6 +143,8 @@ namespace SniperDuel.Meta
         public bool OwnsWeapon(string id) => UnlockedWeapons.Contains(id);
         public bool OwnsHero(string id) => UnlockedHeroes.Contains(id);
         public bool OwnsSkin(string id) => id == HeroCatalog.OwnSkin || UnlockedSkins.Contains(id) || OwnsHero(id);
+        public string OutfitOf(string hero) => hero != null && Outfits.TryGetValue(hero, out var o) ? o : Meta.Outfits.Original;
+        public bool OwnsOutfit(string hero, string style) => style == Meta.Outfits.Original || UnlockedOutfits.Contains(Meta.Outfits.Key(hero, style));
         public bool DailyReady => Day > DailyDay;
     }
 
@@ -185,12 +192,21 @@ namespace SniperDuel.Meta
             p.UnlockedHeroes ??= new List<string>();
             p.UnlockedSkins ??= new List<string>();
             p.Missions ??= new List<MissionState>();
+            p.Outfits ??= new Dictionary<string, string>();
+            p.UnlockedOutfits ??= new List<string>();
+            p.UnlockedOutfits.RemoveAll(o => !Outfits.Parse(o, out _, out _));
+            foreach (var hero in new List<string>(p.Outfits.Keys)) if (!p.OwnsOutfit(hero, p.Outfits[hero])) p.Outfits.Remove(hero);
+            p.FrameId = ProfileItems.Frame(p.FrameId).Id;
+            p.TitleId = ProfileItems.Title(p.TitleId).Id;
+            p.BannerId = ProfileItems.Banner(p.BannerId).Id;
+            p.BestStreak = Math.Max(p.BestStreak, p.WinStreak);
             if (!p.UnlockedWeapons.Contains(WeaponCatalog.DefaultWeaponId)) p.UnlockedWeapons.Add(WeaponCatalog.DefaultWeaponId);
             foreach (var h in HeroCatalog.All)
                 if (h.Tier == HeroTier.Starter && !p.UnlockedHeroes.Contains(h.Id)) p.UnlockedHeroes.Add(h.Id);
             if (!p.OwnsWeapon(p.WeaponId)) p.WeaponId = WeaponCatalog.DefaultWeaponId;
             if (!p.OwnsHero(p.CharacterId)) p.CharacterId = HeroCatalog.DefaultHeroId;
             if (p.SkinId == null || !p.OwnsSkin(p.SkinId)) p.SkinId = HeroCatalog.OwnSkin;
+            if (string.IsNullOrEmpty(p.AvatarId)) p.AvatarId = "hero:" + p.CharacterId;
             p.BestTrophies = Math.Max(p.BestTrophies, p.Trophies);
             if (p.Day == day && p.Missions.Count == 3) return;
             p.Day = day;
@@ -264,6 +280,41 @@ namespace SniperDuel.Meta
             return fail;
         }
 
+        /// <param name="key">"hero:style"</param>
+        public static string BuyOutfit(ProfileData p, string key)
+        {
+            if (!Outfits.Parse(key, out string hero, out string style)) return "Unknown outfit";
+            if (!p.OwnsHero(hero)) return "Unlock the hero first";
+            if (p.OwnsOutfit(hero, style)) return "Already owned";
+            var o = Outfits.Get(style);
+            string fail = Pay(p, o.Price, o.InGems);
+            if (fail == null) p.UnlockedOutfits.Add(key);
+            return fail;
+        }
+
+        public static string WearOutfit(ProfileData p, string key)
+        {
+            if (!Outfits.Parse(key, out string hero, out string style)) return "Unknown outfit";
+            if (!p.OwnsOutfit(hero, style)) return "Outfit not unlocked";
+            if (style == Outfits.Original) p.Outfits.Remove(hero);
+            else p.Outfits[hero] = style;
+            return null;
+        }
+
+        /// <summary>Changes the look of the profile card. Null leaves a field as it is.</summary>
+        public static string SetProfile(ProfileData p, string frame, string title, string banner, string avatar)
+        {
+            if (frame != null && (ProfileItems.Frame(frame).Id != frame || !ProfileItems.Open(p, ProfileItems.Frame(frame)))) return "Frame not unlocked";
+            if (title != null && (ProfileItems.Title(title).Id != title || !ProfileItems.Open(p, ProfileItems.Title(title)))) return "Title not unlocked";
+            if (banner != null && ProfileItems.Banner(banner).Id != banner) return "Unknown banner";
+            if (avatar != null && avatar != "photo" && !(avatar.StartsWith("hero:") && p.OwnsHero(avatar.Substring(5)))) return "Picture not unlocked";
+            if (frame != null) p.FrameId = frame;
+            if (title != null) p.TitleId = title;
+            if (banner != null) p.BannerId = banner;
+            if (avatar != null) p.AvatarId = avatar;
+            return null;
+        }
+
         public static string Equip(ProfileData p, string weaponId, string heroId, string skinId)
         {
             if (weaponId != null && !p.OwnsWeapon(weaponId)) return "Weapon not unlocked";
@@ -309,6 +360,12 @@ namespace SniperDuel.Meta
             stats ??= new MatchStats();
             p.Matches++;
             if (won) { p.Wins++; p.WinStreak++; } else p.WinStreak = 0;
+            p.BestStreak = Math.Max(p.BestStreak, p.WinStreak);
+            p.Shots += stats.Shots;
+            p.Hits += stats.Hits;
+            p.Headshots += stats.Headshots;
+            p.Damage += stats.Damage;
+            p.CoverBroken += stats.CoverBroken;
             double bonus = won ? Math.Min(0.5, 0.1 * (p.WinStreak - 1)) : 0;
             int coins = (int)Math.Floor(baseCoins * (1 + bonus) + 0.5) + stats.Headshots * HeadshotCoins;
             int delta = Math.Max(-p.Trophies, trophies);

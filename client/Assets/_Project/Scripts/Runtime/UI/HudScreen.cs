@@ -1,6 +1,7 @@
 using System;
 using SniperDuel.App;
 using SniperDuel.Content;
+using SniperDuel.Meta;
 using SniperDuel.Protocol;
 using UnityEngine;
 using UnityEngine.UI;
@@ -10,15 +11,27 @@ namespace SniperDuel.UI
     /// <summary>In-match interface: health, timer, scope, role-specific controls and feedback.</summary>
     public sealed class HudScreen : MonoBehaviour
     {
-        public event Action FirePressed, ZoomPressed, CrouchPressed, LeavePressed;
+        public event Action FirePressed, ZoomPressed, LeavePressed;
+        public event Action<string> StancePressed;
         public event Action<string> GadgetPressed;
 
         public DragSurface Drag { get; private set; }
+        VirtualStick stick;
+        /// <summary>Movement stick: right and forward, length 0..1.</summary>
+        public Vector2 Stick => stick.Value;
+        readonly Button[] stances = new Button[3];
+        static readonly string[] StanceIds = { Stances.Standing, Stances.Crouching, Stances.Prone };
+        /// <summary>The local player's profile, for their own picture.</summary>
+        public ProfileData Profile { get; set; }
+        Image danger, ping;
+        float dangerAlpha;
 
         sealed class Side
         {
-            public Image Fill, Ghost, Face;
+            public Image Fill, Ghost;
+            public AvatarView Face;
             public Text Name, Hp;
+            public string Shows;
             public float Shown = 1f, Wanted = 1f;
         }
 
@@ -30,13 +43,12 @@ namespace SniperDuel.UI
         GameObject smokePanel;
         RawImage hitMarker;
         Texture2D markerBody, markerHead;
-        Button fire, zoom, crouch;
+        Button fire, zoom;
         Gadget frag, smoke, medkit;
-        readonly Image[] bullets = new Image[4];
-        GameObject bulletRow, scope, leaveAsk;
-        Image crouchIcon;
-        float bannerUntil, popupUntil, markerUntil, hurtAlpha;
-        int lastTick = -1;
+        readonly Image[] bullets = new Image[5];
+        GameObject bulletRow, scope, leaveAsk, postures;
+        float bannerUntil, bannerFrom, popupUntil, markerUntil, hurtAlpha;
+        int lastTick = -1, rackSize = -1;
 
         public static HudScreen Create(Transform parent, GameContent content)
         {
@@ -53,7 +65,11 @@ namespace SniperDuel.UI
         {
             Drag = UIFactory.Image("DragSurface", canvas, new Color(0, 0, 0, 0), true).gameObject.AddComponent<DragSurface>();
             BuildScope(canvas);
-            hurt = UIFactory.Image("Hurt", canvas, new Color(0.9f, 0.05f, 0.05f, 0f));
+            hurt = UIFactory.Image("Hurt", canvas, new Color(0.9f, 0.05f, 0.05f, 0f)).Inset(-20f, -20f, -20f, -20f);
+            hurt.sprite = UIFactory.Sprite("edge");
+            ping = UIFactory.Image("Ping", canvas, UIFactory.Accent);
+            ping.sprite = UIFactory.Sprite("ping_ring");
+            ping.enabled = false;
             hitMarker = UIFactory.Stretch("HitMarker", canvas).gameObject.AddComponent<RawImage>().Box(0.5f, 0.5f, 0f, 0f, 170f, 170f);
             hitMarker.raycastTarget = false;
             hitMarker.enabled = false;
@@ -61,46 +77,65 @@ namespace SniperDuel.UI
             var root = UIFactory.SafeArea(canvas);
             mine = MakeSide(root, true);
             enemy = MakeSide(root, false);
-            var clock = UIFactory.Panel("Clock", root, UIFactory.Navy).At(0.425f, 0.915f, 0.575f, 0.985f);
-            timer = UIFactory.Text("Timer", clock.transform, "", 74);
-            roundPanel = UIFactory.Panel("Round", root, UIFactory.Navy, true).At(0.35f, 0.878f, 0.65f, 0.91f);
-            round = UIFactory.Text("Text", roundPanel.transform, "", 28);
+            var clock = UIFactory.Card("Clock", root, UIFactory.Night).Box(0.5f, 1f, 0f, -80f, 168f, 132f);
+            timer = UIFactory.Text("Timer", clock.transform, "", 82).Inset(6f, 14f, 10f, 4f);
+            roundPanel = UIFactory.Pill("Round", root, UIFactory.Alpha(UIFactory.Ink, 0.8f)).Box(0.5f, 1f, 0f, -176f, 300f, 50f);
+            round = UIFactory.Text("Text", roundPanel.transform, "", 28).Fit().Inset(18f, 0f, 20f, 0f);
 
-            UIFactory.Button("Leave", root, "", new Color(0.05f, 0.09f, 0.16f, 0.75f), () => leaveAsk.SetActive(true), 30, "icon_close", false, "ui_back").At(0.03f, 0.838f, 0.115f, 0.885f);
+            UIFactory.RoundButton("Leave", root, UIFactory.Slate, "icon_close", () => leaveAsk.SetActive(true), "ui_back").Box(0f, 1f, 72f, -210f, 92f, 92f);
 
-            bannerPanel = UIFactory.Panel("Banner", root, UIFactory.Navy, true).At(0.12f, 0.755f, 0.88f, 0.825f);
-            banner = UIFactory.Text("Text", bannerPanel.transform, "", 66, TextAnchor.MiddleCenter, UIFactory.Accent);
+            bannerPanel = UIFactory.Ribbon("Banner", root, UIFactory.Accent).Top(290f, 136f, 60f, 60f);
+            banner = UIFactory.Text("Text", bannerPanel.transform, "", 66).Fit(30).Inset(56f, 16f, 56f, 6f);
             bannerPanel.gameObject.SetActive(false);
-            popup = UIFactory.Text("Popup", root, "", 92).At(0f, 0.6f, 1f, 0.7f);
-            connection = UIFactory.Text("Connection", root, "", 40, TextAnchor.MiddleCenter, UIFactory.Danger).At(0f, 0.7f, 1f, 0.75f);
+            popup = UIFactory.Text("Popup", root, "", 100).Fit(40).At(0.03f, 0.6f, 0.97f, 0.7f);
+            connection = UIFactory.Text("Connection", root, "", 40, TextAnchor.MiddleCenter, UIFactory.Danger).Top(530f, 60f);
 
-            smokePanel = UIFactory.Panel("SmokeTimer", root, UIFactory.Navy, true).At(0.3f, 0.83f, 0.7f, 0.868f).gameObject;
-            UIFactory.Icon("icon_smoke", smokePanel.transform, Color.white).At(0.08f, 0.1f, 0.24f, 0.9f);
+            var smokeBar = UIFactory.Card("SmokeTimer", root, UIFactory.Night).Box(0.5f, 1f, 0f, -480f, 430f, 76f);
+            smokePanel = smokeBar.gameObject;
+            UIFactory.Icon("icon_smoke", smokePanel.transform, Color.white).Box(0f, 0.5f, 48f, 2f, 56f, 56f);
             smokeFill = UIFactory.Meter("Meter", smokePanel.transform, Color.white);
-            ((RectTransform)smokeFill.transform.parent).At(0.27f, 0.3f, 0.92f, 0.7f);
+            UIFactory.Track(smokeFill).Inset(88f, 26f, 24f, 20f);
             smokePanel.SetActive(false);
 
-            hintPanel = UIFactory.Panel("Hint", root, new Color(0.05f, 0.09f, 0.16f, 0.72f), true).At(0.04f, 0.185f, 0.96f, 0.225f);
-            hint = UIFactory.Text("Text", hintPanel.transform, "", 31);
+            hintPanel = UIFactory.Pill("Hint", root, UIFactory.Alpha(UIFactory.Ink, 0.72f)).Top(216f, 60f, 130f, 130f);
+            hint = UIFactory.Note("Text", hintPanel.transform, "", 30, TextAnchor.MiddleCenter, Color.white).Fit().Inset(30f, 0f, 30f, 0f);
 
-            // Shooter controls: fire under the right thumb, everything else on the left.
-            fire = UIFactory.Button("Fire", root, "FIRE", UIFactory.Danger, () => FirePressed?.Invoke(), 66, null, false, null).At(0.62f, 0.03f, 0.96f, 0.165f);
-            zoom = UIFactory.Button("Zoom", root, "ZOOM", UIFactory.Slate, () => ZoomPressed?.Invoke(), 38, "icon_zoom", false).At(0.04f, 0.03f, 0.33f, 0.095f);
-            frag = MakeGadget(root, "icon_frag", Gadgets.Frag, 0.04f, 0.105f, 0.19f, 0.17f);
-            bulletRow = UIFactory.Stretch("Bullets", root).At(0.4f, 0.035f, 0.6f, 0.11f).gameObject;
-            for (int i = 0; i < bullets.Length; i++) bullets[i] = UIFactory.Icon("icon_bullet", bulletRow.transform, UIFactory.Gold).At(i * 0.25f, 0f, (i + 1) * 0.25f, 1f);
+            // Shooter: everything sits in an arc around the right thumb. The rest of the screen turns the aim.
+            fire = UIFactory.RoundButton("Fire", root, UIFactory.Danger, "icon_bullet", () => FirePressed?.Invoke(), null).Box(1f, 0f, -176f, 196f, 284f, 284f);
+            fire.transform.GetChild(0).At(0.27f, 0.4f, 0.73f, 0.86f);
+            UIFactory.Text("Label", fire.transform, "FIRE", 56).At(0f, 0.17f, 1f, 0.42f);
+            zoom = UIFactory.RoundButton("Zoom", root, UIFactory.Sky, "icon_zoom", () => ZoomPressed?.Invoke()).Box(1f, 0f, -408f, 132f, 158f, 158f);
+            frag = MakeGadget(root, "icon_frag", Gadgets.Frag, UIFactory.Hex("FF8A2B"), 1f, -372f, 318f, 158f);
+            var rack = UIFactory.Card("Bullets", root, UIFactory.Night).Box(0f, 0f, 150f, 88f, 244f, 116f);
+            bulletRow = rack.gameObject;
+            UIFactory.Note("Caption", rack.transform, "BULLETS", 22, TextAnchor.MiddleCenter).Bottom(12f, 28f);
+            for (int i = 0; i < bullets.Length; i++) bullets[i] = UIFactory.Icon("icon_bullet", rack.transform, UIFactory.Gold);
 
-            // Defender controls.
-            crouch = UIFactory.Button("Crouch", root, "CROUCH", UIFactory.Friendly, () => CrouchPressed?.Invoke(), 46, "icon_crouch", false).At(0.56f, 0.03f, 0.96f, 0.13f);
-            crouchIcon = crouch.transform.GetChild(0).GetComponent<Image>();
-            smoke = MakeGadget(root, "icon_smoke", Gadgets.Smoke, 0.04f, 0.03f, 0.21f, 0.105f);
-            medkit = MakeGadget(root, "icon_medkit", Gadgets.Medkit, 0.23f, 0.03f, 0.4f, 0.105f);
+            // Defender: move with the left thumb, posture and gadgets with the right.
+            stick = VirtualStick.Create("Stick", root, 140f, UIFactory.Accent).Bottom(0f, 500f, 0f, 0f, 0f, 0.52f);
+            var well = UIFactory.Panel("Postures", root, UIFactory.Alpha(UIFactory.Ink, 0.6f)).Box(1f, 0f, -116f, 246f, 196f, 432f);
+            postures = well.gameObject;
+            string[] icons = { "icon_stand", "icon_crouch", "icon_prone" }, names = { "STAND", "CROUCH", "PRONE" };
+            for (int i = 0; i < 3; i++)
+            {
+                string id = StanceIds[i];
+                stances[i] = UIFactory.Button(names[i], well.transform, "", UIFactory.Slate, () => StancePressed?.Invoke(id), 30, icons[i]).Top(9f + i * 139f, 136f, 9f, 9f);
+                stances[i].transform.GetChild(0).Inset(20f, 46f, 20f, 10f);
+                UIFactory.Text("Name", stances[i].transform, names[i], 25).Bottom(18f, 34f);
+            }
+            smoke = MakeGadget(root, "icon_smoke", Gadgets.Smoke, UIFactory.Hex("8F7BE8"), 1f, -302f, 118f, 150f);
+            medkit = MakeGadget(root, "icon_medkit", Gadgets.Medkit, UIFactory.Friendly, 1f, -302f, 288f, 150f);
 
-            leaveAsk = UIFactory.Image("LeaveAsk", canvas, new Color(0.03f, 0.05f, 0.1f, 0.8f), true).gameObject;
-            var box = UIFactory.Panel("Box", leaveAsk.transform, UIFactory.Navy).At(0.1f, 0.4f, 0.9f, 0.6f);
-            UIFactory.Text("Q", box.transform, "Leave this duel? It counts as a loss.", 44).At(0.05f, 0.5f, 0.95f, 0.95f);
-            UIFactory.Button("Stay", box.transform, "KEEP PLAYING", UIFactory.Accent, () => leaveAsk.SetActive(false), 38).At(0.04f, 0.1f, 0.58f, 0.42f);
-            UIFactory.Button("Go", box.transform, "LEAVE", UIFactory.Danger, () => { leaveAsk.SetActive(false); LeavePressed?.Invoke(); }, 38).At(0.6f, 0.1f, 0.96f, 0.42f);
+            danger = UIFactory.Image("Danger", canvas, new Color(1f, 0.45f, 0.1f, 0f));
+            danger.sprite = UIFactory.Sprite("danger_arc");
+            danger.Box(0.5f, 0.5f, 0f, 0f, 900f, 900f);
+
+            leaveAsk = UIFactory.Image("LeaveAsk", canvas, UIFactory.Alpha(UIFactory.Ink, 0.8f), true).gameObject;
+            var box = UIFactory.Card("Box", leaveAsk.transform, UIFactory.Surface).Box(0.5f, 0.5f, 0f, 0f, 920f, 440f);
+            UIFactory.Text("Head", box.transform, "LEAVE THE DUEL?", 60).Fit().Top(34f, 80f, 40f, 40f);
+            UIFactory.Note("Q", box.transform, "It counts as a loss.", 38, TextAnchor.MiddleCenter).Top(130f, 60f, 40f, 40f);
+            UIFactory.Button("Go", box.transform, "LEAVE", UIFactory.Danger, () => { leaveAsk.SetActive(false); LeavePressed?.Invoke(); }, 46).Bottom(40f, 136f, 40f, 8f, 0f, 0.4f);
+            UIFactory.Button("Stay", box.transform, "KEEP PLAYING", UIFactory.Accent, () => leaveAsk.SetActive(false), 46).Bottom(40f, 136f, 8f, 40f, 0.4f, 1f);
             leaveAsk.SetActive(false);
         }
 
@@ -129,7 +164,7 @@ namespace SniperDuel.UI
                 UIFactory.Image("Tick", img.transform, line).Box(0.5f, 0.5f, i * 34f, 0f, 2.5f, 18f);
                 UIFactory.Image("Tick", img.transform, line).Box(0.5f, 0.5f, -i * 34f, 0f, 2.5f, 18f);
             }
-            UIFactory.Panel("Dot", img.transform, new Color(1f, 0.2f, 0.12f)).Box(0.5f, 0.5f, 0f, 0f, 9f, 9f);
+            UIFactory.Pill("Dot", img.transform, new Color(1f, 0.2f, 0.12f)).Box(0.5f, 0.5f, 0f, 0f, 10f, 10f);
             scope = img.gameObject;
             scope.SetActive(false);
         }
@@ -137,30 +172,25 @@ namespace SniperDuel.UI
         static Side MakeSide(Transform root, bool left)
         {
             var s = new Side();
-            var p = UIFactory.Panel(left ? "Me" : "Enemy", root, UIFactory.Navy, true).At(left ? 0.02f : 0.585f, 0.915f, left ? 0.415f : 0.98f, 0.985f);
-            var frame = UIFactory.Panel("Frame", p.transform, left ? UIFactory.Friendly : UIFactory.Danger).At(left ? 0.05f : 0.73f, 0.08f, left ? 0.27f : 0.95f, 0.92f);
-            var inner = UIFactory.Panel("Inner", frame.transform, UIFactory.NavyLight);
-            UIFactory.Fill(inner.rectTransform, 4f);
-            inner.gameObject.AddComponent<Mask>();
-            s.Face = UIFactory.Image("Face", inner.transform, Color.white);
-            s.Face.preserveAspect = true;
-            float x0 = left ? 0.31f : 0.07f, x1 = left ? 0.93f : 0.69f;
-            s.Name = UIFactory.Text("Name", p.transform, "", 30, left ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight).At(x0, 0.52f, x1, 0.98f);
-            s.Name.horizontalOverflow = HorizontalWrapMode.Overflow;
-            s.Ghost = UIFactory.Meter("Meter", p.transform, new Color(1f, 1f, 1f, 0.75f));
-            var bar = ((RectTransform)s.Ghost.transform.parent).At(x0, 0.14f, x1, 0.5f);
-            s.Fill = UIFactory.Panel("Hp", bar, left ? UIFactory.Friendly : UIFactory.Danger);
-            s.Fill.pixelsPerUnitMultiplier = 3f;
-            s.Hp = UIFactory.Text("Value", bar, "", 28);
+            var p = UIFactory.Stretch(left ? "Me" : "Enemy", root).Top(16f, 132f, left ? 20f : 0f, left ? 0f : 20f, left ? 0f : 0.5f, left ? 0.5f : 1f);
+            if (left) p.offsetMax = new Vector2(-94f, p.offsetMax.y); else p.offsetMin = new Vector2(94f, p.offsetMin.y);
+            var plate = UIFactory.Card("Plate", p, left ? UIFactory.Hex("2467C9") : UIFactory.Hex("B8323F")).Inset(left ? 60f : 0f, 8f, left ? 0f : 60f, 8f);
+            float near = 74f, far = 20f;
+            s.Name = UIFactory.Text("Name", plate.transform, "", 34, left ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight).Fit(18).Top(8f, 44f, left ? near : far, left ? far : near);
+            s.Ghost = UIFactory.Meter("Meter", plate.transform, Color.white);
+            var bar = UIFactory.Track(s.Ghost).Top(56f, 42f, left ? near : far, left ? far : near);
+            s.Fill = UIFactory.Pill("Hp", bar, left ? UIFactory.Friendly : UIFactory.Danger, true);
+            s.Hp = UIFactory.Text("Value", bar, "", 30);
+            s.Face = AvatarView.Create("Face", p).Box(left ? 0f : 1f, 0.5f, left ? 64f : -64f, 0f, 128f, 128f);
             return s;
         }
 
-        Gadget MakeGadget(Transform root, string icon, string gadget, float x0, float y0, float x1, float y1)
+        Gadget MakeGadget(Transform root, string icon, string gadget, Color color, float ax, float x, float y, float size)
         {
-            var g = new Gadget();
-            g.Button = UIFactory.Button(icon, root, "", UIFactory.Accent, () => GadgetPressed?.Invoke(gadget), 40, icon, false, null).At(x0, y0, x1, y1);
-            var c = UIFactory.Panel("Count", g.Button.transform, UIFactory.Navy).Box(1f, 1f, -14f, -14f, 44f, 44f);
-            UIFactory.Text("N", c.transform, "1", 28);
+            var g = new Gadget { Button = UIFactory.RoundButton(icon, root, color, icon, () => GadgetPressed?.Invoke(gadget), null).Box(ax, 0f, x, y, size, size) };
+            var c = UIFactory.Image("Count", g.Button.transform, UIFactory.Gold).Box(1f, 1f, -20f, -20f, 54f, 54f);
+            c.sprite = UIFactory.Sprite("btn_round");
+            UIFactory.Text("N", c.transform, "1", 28).Inset(0f, 4f, 2f, 0f);
             g.Count = c.gameObject;
             return g;
         }
@@ -174,7 +204,7 @@ namespace SniperDuel.UI
             banner.text = popup.text = "";
             bannerPanel.gameObject.SetActive(false);
             hitMarker.enabled = false;
-            hurtAlpha = 0f;
+            hurtAlpha = dangerAlpha = 0f;
             mine.Shown = enemy.Shown = 1f;
             SetSmoke(0f, 1f);
         }
@@ -183,23 +213,24 @@ namespace SniperDuel.UI
 
         public void SetPlayers(PlayerState me, PlayerState other)
         {
-            Set(mine, me);
-            Set(enemy, other);
+            Set(mine, me, Profile);
+            Set(enemy, other, null);
             Charges(frag, me.Frags);
             Charges(smoke, me.Smokes);
             Charges(medkit, me.Medkits);
             if (me.Hp >= me.MaxHp) medkit.Button.interactable = false;
         }
 
-        static void Set(Side s, PlayerState p)
+        static void Set(Side s, PlayerState p, ProfileData own)
         {
             s.Name.text = p.DisplayName ?? "Sniper";
             s.Hp.text = p.Hp.ToString();
             s.Wanted = p.MaxHp > 0 ? (float)p.Hp / p.MaxHp : 0f;
             UIFactory.SetFill(s.Fill, s.Wanted);
-            var face = HeroLibrary.Portrait(p.CharacterId);
-            if (s.Face.sprite != face) s.Face.sprite = face;
-            s.Face.enabled = face != null;
+            string shows = p.CharacterId + p.FrameId + own?.AvatarId;
+            if (s.Shows == shows) return;
+            s.Shows = shows;
+            s.Face.Set(p, own);
         }
 
         static void Charges(Gadget g, int left)
@@ -213,6 +244,7 @@ namespace SniperDuel.UI
             int s = Mathf.CeilToInt(seconds);
             timer.text = seconds > 0f ? s.ToString() : "";
             timer.color = seconds <= 3f ? UIFactory.Danger : Color.white;
+            timer.transform.localScale = Vector3.one * (seconds > 0f && seconds <= 3f ? 1f + 0.18f * (seconds - Mathf.Floor(seconds)) : 1f);
             if (s != lastTick)
             {
                 lastTick = s;
@@ -220,22 +252,34 @@ namespace SniperDuel.UI
             }
             round.text = suddenDeath ? "SUDDEN DEATH" : roundNumber > 0 ? "ROUND " + roundNumber : "";
             roundPanel.enabled = round.text.Length > 0;
-            roundPanel.color = suddenDeath ? new Color(0.6f, 0.12f, 0.1f, 0.95f) : UIFactory.Navy;
+            roundPanel.color = suddenDeath ? UIFactory.Danger : UIFactory.Alpha(UIFactory.Ink, 0.8f);
         }
 
-        public void SetMode(bool shooterControls, bool defenderControls, bool scoped, bool zoomed, int shotsLeft, bool crouched)
+        public void SetMode(bool shooterControls, bool defenderControls, bool scoped, bool zoomed, int shotsLeft, int shotsPerTurn, string stance)
         {
             fire.gameObject.SetActive(shooterControls);
             zoom.gameObject.SetActive(shooterControls);
             frag.Button.gameObject.SetActive(shooterControls);
             bulletRow.SetActive(shooterControls);
-            for (int i = 0; i < bullets.Length; i++) bullets[i].gameObject.SetActive(i < shotsLeft);
-            crouch.gameObject.SetActive(defenderControls);
+            if (shotsPerTurn != rackSize)
+            {
+                rackSize = shotsPerTurn;
+                for (int i = 0; i < bullets.Length; i++) bullets[i].Box(0.5f, 1f, (i - (shotsPerTurn - 1) * 0.5f) * 42f, -44f, 62f, 62f);
+            }
+            for (int i = 0; i < bullets.Length; i++)
+            {
+                bullets[i].gameObject.SetActive(i < shotsPerTurn);
+                bullets[i].color = i < shotsLeft ? UIFactory.Gold : new Color(0.35f, 0.42f, 0.55f, 0.7f); // spent
+            }
+            stick.gameObject.SetActive(defenderControls);
+            postures.SetActive(defenderControls);
+            for (int i = 0; i < 3; i++)
+            {
+                UIFactory.SetColor(stances[i], StanceIds[i] == stance ? UIFactory.Accent : UIFactory.Slate);
+            }
             smoke.Button.gameObject.SetActive(defenderControls);
             medkit.Button.gameObject.SetActive(defenderControls);
-            UIFactory.SetLabel(crouch, crouched ? "STAND" : "CROUCH");
-            crouchIcon.sprite = UIFactory.Sprite(crouched ? "icon_stand" : "icon_crouch");
-            UIFactory.SetLabel(zoom, zoomed ? "OUT" : "ZOOM");
+            UIFactory.SetColor(zoom, zoomed ? UIFactory.Accent : UIFactory.Sky);
             scope.SetActive(scoped);
         }
 
@@ -255,10 +299,12 @@ namespace SniperDuel.UI
             hintPanel.gameObject.SetActive(!string.IsNullOrEmpty(text));
         }
 
-        public void ShowBanner(string text, float seconds = 1.6f)
+        public void ShowBanner(string text, float seconds = 1.6f, Color? color = null)
         {
             banner.text = text;
+            bannerPanel.color = color ?? UIFactory.Accent;
             bannerPanel.gameObject.SetActive(true);
+            bannerFrom = Time.time;
             bannerUntil = Time.time + seconds;
         }
 
@@ -277,13 +323,34 @@ namespace SniperDuel.UI
             Sfx.Ui(head ? "headshot" : "hit_marker");
         }
 
-        public void ShowHurt() => hurtAlpha = 0.5f;
+        public void ShowHurt() => hurtAlpha = 0.9f;
+
+        /// <param name="at">Viewport position.</param>
+        /// <param name="size">Diameter as a share of the screen height.</param>
+        public void SetPing(Vector2 at, float size, float alpha)
+        {
+            ping.enabled = alpha > 0f;
+            if (alpha <= 0f) return;
+            float h = ((RectTransform)transform).rect.height * size * (1f + 0.06f * Mathf.Sin(Time.time * 9f));
+            ping.Box(at.x, at.y, 0f, 0f, h, h);
+            ping.color = new Color(UIFactory.Accent.r, UIFactory.Accent.g, UIFactory.Accent.b, alpha * 0.85f);
+        }
+
+        /// <summary>Glowing arc towards a danger out of view. 0 = ahead, 90 = to the right, 180 = behind.</summary>
+        public void ShowDanger(float angle, float strength)
+        {
+            danger.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -angle);
+            dangerAlpha = strength * 1.6f; // stays full for a moment before it fades
+        }
+
         public void SetConnectionStatus(string text) => connection.text = text ?? "";
 
         void Update()
         {
             float now = Time.time, dt = Time.deltaTime;
             if (bannerUntil > 0f && now > bannerUntil) { bannerPanel.gameObject.SetActive(false); bannerUntil = 0f; }
+            if (bannerUntil > 0f) // unrolls, then shrinks away
+                bannerPanel.transform.localScale = new Vector3(Mathf.SmoothStep(0.3f, 1f, (now - bannerFrom) / 0.14f), Mathf.Clamp01((bannerUntil - now) / 0.12f), 1f);
             if (popupUntil > 0f)
             {
                 float left = popupUntil - now;
@@ -299,6 +366,8 @@ namespace SniperDuel.UI
             }
             hurtAlpha = Mathf.MoveTowards(hurtAlpha, 0f, dt * 0.8f);
             hurt.color = new Color(0.9f, 0.05f, 0.05f, hurtAlpha);
+            dangerAlpha = Mathf.MoveTowards(dangerAlpha, 0f, dt * 0.9f);
+            danger.color = new Color(1f, 0.45f, 0.1f, Mathf.Min(1f, dangerAlpha));
             Ghost(mine, dt);
             Ghost(enemy, dt);
         }

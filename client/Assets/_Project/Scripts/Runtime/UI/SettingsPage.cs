@@ -6,41 +6,45 @@ namespace SniperDuel.UI
 {
     public sealed class SettingsPage : MenuPage
     {
-        InputField playerName, host;
+        Button vibration;
+
+        public override string Title => "SETTINGS";
+        public override bool Solid => true;
 
         protected override void Build()
         {
-            Title("SETTINGS");
-            var card = UIFactory.Panel("Card", Root, UIFactory.Navy).At(0.03f, 0.3f, 0.97f, 0.905f);
-            Label(card.transform, "icon_edit", "Your name", 0.88f);
-            playerName = UIFactory.InputField("Name", card.transform, "", "3 to 16 characters").At(0.05f, 0.79f, 0.66f, 0.87f);
-            playerName.characterLimit = 16;
-            UIFactory.Button("Save", card.transform, "SAVE", UIFactory.Accent, () => Run(Meta.SetName(playerName.text), "Name saved", "ui_reward"), 38).At(0.68f, 0.79f, 0.95f, 0.87f);
-
-            Row(card.transform, "icon_sound", "Sound", 0.66f, Sfx.SoundVolume, v => { Sfx.SoundVolume = v; });
-            Row(card.transform, "icon_music", "Music", 0.52f, Sfx.MusicVolume, v => { Sfx.MusicVolume = v; });
-            Row(card.transform, "icon_crosshair", "Aim speed", 0.38f, Mathf.InverseLerp(0.4f, 1.8f, GameSettings.AimSpeed), v => { GameSettings.AimSpeed = Mathf.Lerp(0.4f, 1.8f, v); });
+            var card = Reveal.On(UIFactory.Card("Card", Root, UIFactory.Surface)).Top(20f, 640f, UIFactory.Edge, UIFactory.Edge);
+            Row(card.transform, "icon_sound", "SOUND", 0, Sfx.SoundVolume, v => { Sfx.SoundVolume = v; });
+            Row(card.transform, "icon_music", "MUSIC", 1, Sfx.MusicVolume, v => { Sfx.MusicVolume = v; });
+            Row(card.transform, "icon_crosshair", "AIM SPEED", 2, Mathf.InverseLerp(0.4f, 1.8f, GameSettings.AimSpeed), v => { GameSettings.AimSpeed = Mathf.Lerp(0.4f, 1.8f, v); });
+            Label(card.transform, "icon_vibrate", "VIBRATION", 3);
+            vibration = UIFactory.Button("Vibration", card.transform, "", UIFactory.Friendly, () => { GameSettings.Vibration = !GameSettings.Vibration; Refresh(); }, 42).Top(26f + 3 * 150f, 116f, 0f, 36f, 0.72f, 1f);
 
             // Development builds only: which server to use.
             if (!Shell.OnlineEnabled || (!Debug.isDebugBuild && !Application.isEditor)) return;
-            Label(card.transform, "icon_wifi_off", "Test server address", 0.24f);
-            host = UIFactory.InputField("Host", card.transform, Shell.Host, "127.0.0.1").At(0.05f, 0.14f, 0.95f, 0.22f);
+            var server = UIFactory.Card("Server", Root, UIFactory.Surface).Top(680f, 290f, UIFactory.Edge, UIFactory.Edge);
+            UIFactory.Text("Head", server.transform, "TEST SERVER", 40, TextAnchor.MiddleLeft).Top(20f, 60f, 34f, 20f);
+            var host = UIFactory.InputField("Host", server.transform, Shell.Host, "127.0.0.1").Top(88f, 106f, 34f, 34f);
             host.onEndEdit.AddListener(v => { if (v != Shell.Host) { Shell.SetHost(v); Shell.Toast("Server set to " + v); } });
-            UIFactory.Text("Hint", card.transform, "On a phone, enter your computer's address on the same Wi-Fi.", 26, TextAnchor.MiddleLeft, UIFactory.Muted).At(0.05f, 0.06f, 0.95f, 0.13f);
+            UIFactory.Note("Hint", server.transform, "On a phone, enter your computer's address on the same Wi-Fi.", 27).Fit().Top(206f, 50f, 36f, 34f);
         }
 
-        static void Label(Transform card, string icon, string text, float y)
+        static void Label(Transform card, string icon, string text, int row)
         {
-            UIFactory.Icon(icon, card, UIFactory.Accent).At(0.04f, y + 0.01f, 0.11f, y + 0.07f);
-            UIFactory.Text(text, card, text, 38, TextAnchor.MiddleLeft).At(0.13f, y, 0.9f, y + 0.08f);
+            UIFactory.Icon(icon, card, Color.white).Box(0f, 1f, 80f, -84f - row * 150f, 84f, 84f);
+            UIFactory.Text(text, card, text, 42, TextAnchor.MiddleLeft).Fit().Top(44f + row * 150f, 80f, 144f, 0f, 0f, 0.44f);
         }
 
-        static void Row(Transform card, string icon, string text, float y, float value, System.Action<float> changed)
+        static void Row(Transform card, string icon, string text, int row, float value, System.Action<float> changed)
         {
-            Label(card, icon, text, y);
-            UIFactory.Slider(text + "Slider", card, value, changed).At(0.42f, y + 0.005f, 0.95f, y + 0.075f);
+            Label(card, icon, text, row);
+            UIFactory.Slider(text + "Slider", card, value, changed).Top(44f + row * 150f, 80f, 0f, 40f, 0.45f, 1f);
         }
 
-        protected override void OnOpen() => playerName.text = Profile.DisplayName;
+        public override void Refresh()
+        {
+            UIFactory.SetLabel(vibration, GameSettings.Vibration ? "ON" : "OFF");
+            UIFactory.SetColor(vibration, GameSettings.Vibration ? UIFactory.Friendly : UIFactory.Slate);
+        }
     }
 }

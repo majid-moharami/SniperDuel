@@ -18,6 +18,8 @@ interface PlayerSeed {
     weaponLevel: number;
     characterId: string;
     skinId: string;
+    outfitId: string;
+    frameId: string;
     trophies: number;
     isBot: boolean;
     presence: nkruntime.Presence | null;
@@ -32,6 +34,8 @@ interface DuelState {
     stateTimer: number;
     aimTimeRemaining: number;
     resolveElapsed: number;
+    resolveNeeded: number;
+    turnHit: boolean;                      // the turn's one hit has landed
     clock: number;
     arenaId: string;
     players: { [userId: string]: PlayerRt };
@@ -41,8 +45,9 @@ interface DuelState {
     barrels: BarrelState[];
     props: PropState[];
     smokeLeft: number;
-    frag: { x: number, at: number } | null;  // the shooter's grenade while it is in the air
+    frag: { x: number, z: number, at: number } | null;  // the shooter's grenade while it is in the air
     shownX: number;                          // defender pose the shooter last learned about
+    shownZ: number;
     shownStance: string;
     impactHistory: WallImpactMsg[];
     settledChunks: { [chunkId: string]: ChunkTransformMsg };
@@ -62,7 +67,7 @@ interface DuelState {
 function matchInit(_ctx: nkruntime.Context, logger: nkruntime.Logger, _nk: nkruntime.Nakama, params: { [key: string]: any }): { state: DuelState, tickRate: number, label: string } {
     const isBot = params['bot'] === true || params['bot'] === 'true';
     const expected = params['expected'] ? String(params['expected']).split(',') : [];
-    const arenaId = ARENAS[params['arenaId']] ? String(params['arenaId']) : randomArenaId();
+    const arenaId = ARENAS[params['arenaId']] ? String(params['arenaId']) : randomArenaId(Number(params['trophies'] || 0));
     const state: DuelState = {
         phase: Phase.WAITING_FOR_PLAYERS,
         round: 0,
@@ -72,6 +77,8 @@ function matchInit(_ctx: nkruntime.Context, logger: nkruntime.Logger, _nk: nkrun
         stateTimer: 0,
         aimTimeRemaining: 0,
         resolveElapsed: 0,
+        resolveNeeded: 0,
+        turnHit: false,
         clock: 0,
         arenaId: arenaId,
         players: {},
@@ -83,6 +90,7 @@ function matchInit(_ctx: nkruntime.Context, logger: nkruntime.Logger, _nk: nkrun
         smokeLeft: 0,
         frag: null,
         shownX: 0,
+        shownZ: 0,
         shownStance: Stance.STAND,
         impactHistory: [],
         settledChunks: {},
@@ -104,7 +112,7 @@ function matchInit(_ctx: nkruntime.Context, logger: nkruntime.Logger, _nk: nkrun
         addPlayer(state, {
             userId: state.botId, displayName: botName(), weaponId: DEFAULT_WEAPON_ID,
             weaponLevel: Math.min(MAX_UPGRADE_LEVEL, Math.floor(trophies / 400)),
-            characterId: randomHeroId(), skinId: DEFAULT_SKIN_ID, trophies: trophies, isBot: true, presence: null,
+            characterId: randomHeroId(), skinId: DEFAULT_SKIN_ID, outfitId: DEFAULT_OUTFIT_ID, frameId: DEFAULT_FRAME_ID, trophies: trophies, isBot: true, presence: null,
         });
     }
     logger.info('Duel match created (bot=%s, arena=%s, expected=%s)', String(isBot), arenaId, expected.join(','));
@@ -139,6 +147,7 @@ function matchJoin(_ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
         addPlayer(state, {
             userId: presence.userId, displayName: meta.displayName || presence.username, weaponId: meta.loadout.weaponId,
             weaponLevel: meta.weaponLevel, characterId: meta.loadout.characterId, skinId: meta.loadout.skinId,
+            outfitId: meta.loadout.outfitId, frameId: meta.loadout.frameId,
             trophies: meta.trophies, isBot: false, presence: presence,
         });
     }
@@ -229,6 +238,9 @@ function matchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunti
             state.stateTimer -= dt;
             if (state.stateTimer <= 0) {
                 state.aimTimeRemaining = DUEL_CONFIG.aimingSeconds;
+                const shooter = state.players[state.shooterId!];
+                shooter.z = shooter.side === 0 ? -DUEL_CONFIG.firingZ : DUEL_CONFIG.firingZ;
+                shooter.stance = Stance.STAND;
                 enter(state, dispatcher, Phase.AIMING_SHOOTING_PHASE, DUEL_CONFIG.aimingSeconds);
                 if (DUEL_CONFIG.blindHiding && !defenderHidden(state)) revealDefender(state, dispatcher);
             }
@@ -244,10 +256,10 @@ function matchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunti
         case Phase.RESOLVE_SHOT:
             state.resolveElapsed += dt;
             if (state.pendingExplosions.length > 0 || state.frag) break;
-            if (state.resolveElapsed < DUEL_CONFIG.resolveMinSeconds) break;
+            if (state.resolveElapsed < state.resolveNeeded) break;
             if (hasPending(state) && state.resolveElapsed < DUEL_CONFIG.chunkSettleMaxSeconds) break;
             forceSettlePendingChunks(state, dispatcher);
-            if (state.shotsLeft > 0 && state.aimTimeRemaining > 0) enter(state, dispatcher, Phase.AIMING_SHOOTING_PHASE, state.aimTimeRemaining);
+            if (!state.turnHit && state.shotsLeft > 0 && state.aimTimeRemaining > 0) enter(state, dispatcher, Phase.AIMING_SHOOTING_PHASE, state.aimTimeRemaining);
             else swapRoles(state, dispatcher, nk, logger, ctx.matchId);
             break;
     }
@@ -280,8 +292,10 @@ function handleMessage(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
         case OpCode.PLAYER_MOVE: {
             if (sender.userId !== state.defenderId) return;
             if (state.phase !== Phase.HIDING_PHASE && state.phase !== Phase.AIMING_SHOOTING_PHASE && state.phase !== Phase.RESOLVE_SHOT) return;
-            sender.x = clamp(Number(payload.x) || 0, -DUEL_CONFIG.laneHalfWidth, DUEL_CONFIG.laneHalfWidth);
-            sender.stance = payload.stance === Stance.CROUCH ? Stance.CROUCH : Stance.STAND;
+            const at = resolveMove(sender.side, Number(payload.x) || 0, Number(payload.z) || 0, state.walls, state.props, state.barrels);
+            sender.x = at.x;
+            sender.z = at.z;
+            sender.stance = payload.stance === Stance.CROUCH || payload.stance === Stance.PRONE ? payload.stance : Stance.STAND;
             if (!defenderHidden(state)) revealDefender(state, dispatcher);
             return;
         }
@@ -294,17 +308,17 @@ function handleMessage(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
         }
         case OpCode.SHOT_FIRED:
             handleShot(state, dispatcher, sender, payload as ShotFiredMsg);
-            checkKnockout(state, dispatcher, nk, logger, ctx.matchId);
+            if (!checkKnockout(state, dispatcher, nk, logger, ctx.matchId)) broadcastSync(state, dispatcher);
             return;
         case OpCode.USE_GADGET:
-            useGadget(state, dispatcher, sender, String(payload.gadget), Number(payload.x));
+            useGadget(state, dispatcher, sender, String(payload.gadget), Number(payload.x), Number(payload.z));
             return;
         case OpCode.BOT_SHOT_REPORT: {
             // Only the bot's human target may report, and only while a bot shot is in flight.
             if (!state.botId || !state.bot || state.bot.awaitingReportSince < 0 || sender.userId !== state.defenderId) return;
             state.bot.awaitingReportSince = -1;
             handleShot(state, dispatcher, state.players[state.botId], payload as ShotFiredMsg);
-            checkKnockout(state, dispatcher, nk, logger, ctx.matchId);
+            if (!checkKnockout(state, dispatcher, nk, logger, ctx.matchId)) broadcastSync(state, dispatcher);
             return;
         }
         case OpCode.CHUNK_TRANSFORM: {
@@ -353,61 +367,88 @@ function handleShot(state: DuelState, dispatcher: nkruntime.MatchDispatcher, sen
         shotsLeft: state.shotsLeft,
     };
 
+    state.resolveNeeded = Math.max(DUEL_CONFIG.resolveMinSeconds, weapon.cycleSeconds);
+    const pierced: PierceMsg[] = [];
+    const hitProps: PropState[] = [];
+    const claimed = msg.pierced && typeof msg.pierced.length === 'number' ? msg.pierced : [];
+    for (let i = 0; i < claimed.length && pierced.length < DUEL_CONFIG.maxPierced; i++) {
+        const c = claimed[i];
+        if (!c) break;
+        if (c.kind === HitType.WALL) {
+            // Never trust the client's hole size: radius comes from the shooter's weapon + upgrade level.
+            const wall = findWall(state, c.id), lh = c.localHit;
+            if (!wall || !lh || !isVec(lh, 2) || lh[0] < -0.2 || lh[0] > wall.width + 0.2 || lh[1] < -0.2 || lh[1] > wall.height + 0.2) continue;
+            broadcast(state, dispatcher, OpCode.WALL_IMPACT, addWallImpact(state, wall, lh[0], lh[1], weaponHoleRadius(weapon, sender.weaponLevel)));
+        } else if (c.kind === HitType.PROP) {
+            const prop = findProp(state, c.id);
+            if (!prop || prop.broken || hitProps.indexOf(prop) >= 0) continue;
+            if (PROP_KINDS[prop.kind].heavy) { result.hitType = HitType.BLOCKED; msg.propId = prop.propId; break; }   // nothing gets through armour
+            hitProps.push(prop);
+        } else if (c.kind !== HitType.COVER) continue;
+        pierced.push({ kind: c.kind, id: c.id, localHit: c.localHit, worldHit: isVec(c.worldHit, 3) ? c.worldHit : undefined });
+    }
+    result.pierced = pierced;
+    let barrel: BarrelState | null = null;
+
     switch (result.hitType) {
         case HitType.BODY:
         case HitType.HEAD: {
-            if (msg.targetId !== defender.userId || !hitIsPlausible(defender, msg.worldHit)) { result.hitType = HitType.MISS; break; }
             const head = result.hitType === HitType.HEAD;
-            let dmg = weaponDamage(weapon, sender.weaponLevel);
-            if (head) dmg = Math.round(dmg * weapon.headshotMultiplier);
-            dmg = suddenDeathScaled(state, dmg);
+            const dmg = suddenDeathScaled(state, weaponHitDamage(weapon, sender.weaponLevel, head, pierced.length));
+            if (msg.targetId !== defender.userId || !hitIsPlausible(defender, msg.worldHit) || !hurt(state, dispatcher, defender, dmg)) { result.hitType = HitType.MISS; break; }
             sender.stats.hits++;
             if (head) sender.stats.headshots++;
-            sender.stats.damage += Math.min(dmg, defender.hp);
-            defender.hp = Math.max(0, defender.hp - dmg);
             result.targetId = defender.userId;
             result.damageDealt = dmg;
             result.isHeadshot = head;
+            result.turnOver = true;
             break;
         }
-        case HitType.WALL: {
-            // Never trust the client's hole size: radius comes from the shooter's weapon + upgrade level.
-            const wall = findWall(state, msg.wallId);
-            const lh = msg.localHit;
-            if (!wall || !lh || !isVec(lh, 2) || lh[0] < -0.2 || lh[0] > wall.width + 0.2 || lh[1] < -0.2 || lh[1] > wall.height + 0.2) { result.hitType = HitType.MISS; break; }
-            const impact = addWallImpact(state, wall, lh[0], lh[1], weaponHoleRadius(weapon, sender.weaponLevel));
-            broadcast(state, dispatcher, OpCode.WALL_IMPACT, impact);
+        case HitType.BLOCKED: {
+            const prop = findProp(state, msg.propId);
+            if (!prop || prop.broken || !PROP_KINDS[prop.kind].heavy) { result.hitType = HitType.MISS; break; }
+            result.propId = prop.propId;
+            hitProps.push(prop);
             break;
         }
         case HitType.BARREL: {
-            const barrel = findBarrel(state, msg.barrelId);
-            if (!barrel || barrel.exploded) { result.hitType = HitType.MISS; break; }
+            const b = findBarrel(state, msg.barrelId);
+            if (!b || b.exploded) { result.hitType = HitType.MISS; break; }
+            barrel = b;
             sender.stats.coverBroken++;   // only barrels hit directly count, not the ones they chain into
-            result.remainingHp = defender.hp;
-            broadcast(state, dispatcher, OpCode.SHOT_RESULT, result);
-            explode(state, dispatcher, barrel);
-            return;
-        }
-        case HitType.PROP: {
-            const prop = findProp(state, msg.propId);
-            if (!prop || prop.broken) { result.hitType = HitType.MISS; break; }
-            result.propId = prop.propId;
-            result.remainingHp = defender.hp;
-            broadcast(state, dispatcher, OpCode.SHOT_RESULT, result);
-            damageProp(state, dispatcher, prop, suddenDeathScaled(state, weaponDamage(weapon, sender.weaponLevel)));
-            return;
+            break;
         }
         default:
-            result.hitType = result.hitType === HitType.COVER ? HitType.COVER : HitType.MISS;
+            result.hitType = HitType.MISS;
     }
+    result.shotsLeft = state.shotsLeft;
     result.remainingHp = defender.hp;
     broadcast(state, dispatcher, OpCode.SHOT_RESULT, result);
+    const propDamage = suddenDeathScaled(state, weaponDamage(weapon, sender.weaponLevel));
+    for (let i = 0; i < hitProps.length; i++) damageProp(state, dispatcher, hitProps[i], propDamage);
+    if (barrel) explode(state, dispatcher, barrel);
+}
+
+/**
+ * Every way a player can lose health. A player is hit at most once in a turn, and that hit ends the turn: later
+ * bullets, chained barrels or a grenade already in the air do nothing. Returns false when nothing happened.
+ */
+function hurt(state: DuelState, dispatcher: nkruntime.MatchDispatcher, target: PlayerRt, damage: number): boolean {
+    if (state.turnHit || target.userId !== state.defenderId) return false;
+    state.players[state.shooterId!].stats.damage += Math.min(damage, target.hp);
+    target.hp = Math.max(0, target.hp - damage);
+    state.turnHit = true;
+    state.shotsLeft = 0;
+    state.resolveElapsed = 0;
+    state.resolveNeeded = DUEL_CONFIG.hitPauseSeconds;
+    if (state.phase === Phase.AIMING_SHOOTING_PHASE && target.hp > 0) enter(state, dispatcher, Phase.RESOLVE_SHOT, 0);
+    return true;
 }
 
 function hitIsPlausible(target: PlayerRt, worldHit: number[] | undefined): boolean {
     if (!worldHit || !isVec(worldHit, 3)) return false;
     const dx = worldHit[0] - target.x;
-    const dz = worldHit[2] - sideZ(target.side);
+    const dz = worldHit[2] - target.z;
     const r = DUEL_CONFIG.hitValidationRadius;
     return dx * dx + dz * dz <= r * r && worldHit[1] > -0.5 && worldHit[1] < 2.6;
 }
@@ -424,7 +465,7 @@ function suddenDeathScaled(state: DuelState, damage: number): number {
 // ------------------------------------------------------------------------- gadgets
 
 /** The single entry point for gadget use, for humans and the bot. A denied use costs nothing. */
-function useGadget(state: DuelState, dispatcher: nkruntime.MatchDispatcher, user: PlayerRt, gadget: string, x: number): boolean {
+function useGadget(state: DuelState, dispatcher: nkruntime.MatchDispatcher, user: PlayerRt, gadget: string, x: number, z: number): boolean {
     const reason = gadgetDenyReason(state, user, gadget);
     const defenderZ = state.defenderId ? sideZ(state.players[state.defenderId].side) : 0;
     // x stays 0 for smoke and medkit: the defender's real position must not leak to the shooter.
@@ -439,8 +480,10 @@ function useGadget(state: DuelState, dispatcher: nkruntime.MatchDispatcher, user
         case Gadget.FRAG:
             user.frags--;
             event.x = round2(clamp(x || 0, -DUEL_CONFIG.laneHalfWidth, DUEL_CONFIG.laneHalfWidth));
+            const s = defenderZ < 0 ? -1 : 1;
+            event.z = z ? s * round2(clamp(z * s, DUEL_CONFIG.moveNearZ, DUEL_CONFIG.moveFarZ)) : state.shownZ;
             event.seconds = DUEL_CONFIG.fragFuseSeconds;
-            state.frag = { x: event.x, at: state.clock + DUEL_CONFIG.fragFuseSeconds };
+            state.frag = { x: event.x, z: event.z, at: state.clock + DUEL_CONFIG.fragFuseSeconds };
             break;
         case Gadget.SMOKE:
             user.smokes--;
@@ -476,17 +519,15 @@ function detonateFrag(state: DuelState, dispatcher: nkruntime.MatchDispatcher) {
     // Roles cannot swap while the frag is in the air, so the thrower is still the shooter.
     const shooter = state.players[state.shooterId!];
     const defender = state.players[state.defenderId!];
-    const x = state.frag!.x;
+    const x = state.frag!.x, z = state.frag!.z;
     state.frag = null;
     const event: GadgetEventMsg = {
-        userId: shooter.userId, gadget: Gadget.FRAG, stage: GadgetStage.DETONATED, x: x, z: sideZ(defender.side), seconds: 0, playerDamages: [], hp: shooter.hp,
+        userId: shooter.userId, gadget: Gadget.FRAG, stage: GadgetStage.DETONATED, x: x, z: z, seconds: 0, playerDamages: [], hp: shooter.hp,
     };
-    const d = Math.abs(defender.x - x);
+    const d = Math.sqrt((defender.x - x) * (defender.x - x) + (defender.z - z) * (defender.z - z));
     if (d <= DUEL_CONFIG.fragRadius) {
         const dmg = suddenDeathScaled(state, Math.max(5, Math.round(DUEL_CONFIG.fragDamage * (1 - d / DUEL_CONFIG.fragRadius))));
-        shooter.stats.damage += Math.min(dmg, defender.hp);
-        defender.hp = Math.max(0, defender.hp - dmg);
-        event.playerDamages.push({ userId: defender.userId, damage: dmg, remainingHp: defender.hp });
+        if (hurt(state, dispatcher, defender, dmg)) event.playerDamages.push({ userId: defender.userId, damage: dmg, remainingHp: defender.hp });
     }
     broadcast(state, dispatcher, OpCode.GADGET_EVENT, event);
     broadcastSync(state, dispatcher);
@@ -538,15 +579,11 @@ function explode(state: DuelState, dispatcher: nkruntime.MatchDispatcher, barrel
     }
     for (let i = 0; i < state.order.length; i++) {
         const p = state.players[state.order[i]];
-        const atStep = p.userId === state.shooterId && state.phase !== Phase.HIDING_PHASE;
-        const pz = atStep ? (p.side === 0 ? -DUEL_CONFIG.firingZ : DUEL_CONFIG.firingZ) : sideZ(p.side);
-        const py = p.stance === Stance.CROUCH ? 0.6 : 1.0;
-        const dx = p.x - barrel.x, dy = py - barrel.y, dz = pz - barrel.z;
-        const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (d > barrel.blastRadius) continue;
-        const dmg = Math.max(5, Math.round(45 * (1 - d / barrel.blastRadius)));
-        p.hp = Math.max(0, p.hp - dmg);
-        msg.playerDamages.push({ userId: p.userId, damage: dmg, remainingHp: p.hp });
+        const dx = p.x - barrel.x, dz = p.z - barrel.z;
+        const d = Math.sqrt(dx * dx + dz * dz);
+        if (d > DUEL_CONFIG.barrelHurtRadius) continue;
+        const dmg = Math.max(5, Math.round(DUEL_CONFIG.barrelDamage * (1 - d / DUEL_CONFIG.barrelHurtRadius)));
+        if (hurt(state, dispatcher, p, dmg)) msg.playerDamages.push({ userId: p.userId, damage: dmg, remainingHp: p.hp });
     }
     for (let i = 0; i < state.barrels.length; i++) {
         const other = state.barrels[i];
@@ -603,10 +640,11 @@ function hasPending(state: DuelState): boolean {
 
 function addPlayer(state: DuelState, seed: PlayerSeed) {
     const side = state.order.length;
+    const at = resolveMove(side, side === 0 ? 0.5 : -0.5, sideZ(side), state.walls, state.props, state.barrels);
     state.players[seed.userId] = {
         userId: seed.userId, displayName: seed.displayName, side: side, hp: DUEL_CONFIG.maxHp, maxHp: DUEL_CONFIG.maxHp,
-        x: side === 0 ? 0.5 : -0.5, stance: Stance.STAND, weaponId: seed.weaponId, weaponLevel: seed.weaponLevel,
-        characterId: seed.characterId, skinId: seed.skinId, isBot: seed.isBot, connected: true, trophies: seed.trophies,
+        x: at.x, z: at.z, stance: Stance.STAND, weaponId: seed.weaponId, weaponLevel: seed.weaponLevel,
+        characterId: seed.characterId, skinId: seed.skinId, outfitId: seed.outfitId, frameId: seed.frameId, isBot: seed.isBot, connected: true, trophies: seed.trophies,
         frags: DUEL_CONFIG.fragsPerMatch, smokes: DUEL_CONFIG.smokesPerMatch, medkits: DUEL_CONFIG.medkitsPerMatch,
         presence: seed.presence, disconnectedAt: -1,
         stats: { shots: 0, hits: 0, headshots: 0, damage: 0, coverBroken: 0 },
@@ -622,12 +660,15 @@ function chunkAuthorityId(state: DuelState): string | null {
 }
 
 function startTurn(state: DuelState, dispatcher: nkruntime.MatchDispatcher) {
-    state.shotsLeft = DUEL_CONFIG.shotsPerTurn;
+    state.turnHit = false;
+    state.shotsLeft = weaponOf(state.players[state.shooterId!].weaponId).shots;
     state.aimTimeRemaining = DUEL_CONFIG.aimingSeconds;
     // The new defender just stood at the firing line in plain sight, so this pose is no secret.
     const defender = state.players[state.defenderId!];
-    state.shownX = defender.x;
-    state.shownStance = defender.stance;
+    const at = resolveMove(defender.side, defender.x, sideZ(defender.side), state.walls, state.props, state.barrels);
+    defender.x = state.shownX = at.x;
+    defender.z = state.shownZ = at.z;
+    defender.stance = state.shownStance = Stance.STAND;
     enter(state, dispatcher, Phase.HIDING_PHASE, DUEL_CONFIG.hidingSeconds);
     if (state.bot) botOnTurnStart(state);
 }
@@ -700,8 +741,8 @@ function buildSync(state: DuelState, full: boolean, viewerId: string): { [key: s
         const masked = p.userId === state.defenderId && viewerId === state.shooterId && defenderHidden(state);
         players.push({
             userId: p.userId, displayName: p.displayName, side: p.side, hp: p.hp, maxHp: p.maxHp,
-            x: masked ? state.shownX : p.x, stance: masked ? state.shownStance : p.stance,
-            weaponId: p.weaponId, characterId: p.characterId, skinId: p.skinId, isBot: p.isBot, connected: p.connected, trophies: p.trophies,
+            x: masked ? state.shownX : p.x, z: masked ? state.shownZ : p.z, stance: masked ? state.shownStance : p.stance,
+            weaponId: p.weaponId, characterId: p.characterId, skinId: p.skinId, outfitId: p.outfitId, frameId: p.frameId, isBot: p.isBot, connected: p.connected, trophies: p.trophies,
             frags: p.frags, smokes: p.smokes, medkits: p.medkits,
         });
     }
@@ -751,8 +792,9 @@ function revealDefender(state: DuelState, dispatcher: nkruntime.MatchDispatcher)
     if (!state.shooterId || !state.defenderId) return;
     const d = state.players[state.defenderId];
     state.shownX = d.x;
+    state.shownZ = d.z;
     state.shownStance = d.stance;
-    sendTo(dispatcher, OpCode.PLAYER_MOVE, { userId: d.userId, x: d.x, y: 0, z: sideZ(d.side), stance: d.stance }, state.players[state.shooterId]);
+    sendTo(dispatcher, OpCode.PLAYER_MOVE, { userId: d.userId, x: d.x, y: 0, z: d.z, stance: d.stance }, state.players[state.shooterId]);
 }
 
 function broadcast(state: DuelState, dispatcher: nkruntime.MatchDispatcher, op: number, payload: any) {

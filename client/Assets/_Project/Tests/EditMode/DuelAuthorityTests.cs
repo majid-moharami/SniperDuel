@@ -46,7 +46,7 @@ namespace SniperDuel.Tests
         {
             HitType = type,
             TargetId = target.UserId,
-            WorldHit = new[] { target.X, 1.2f, target.Side == 0 ? -cfg.SideZ : cfg.SideZ },
+            WorldHit = new[] { target.X, 1.2f, target.Z },
         };
 
         [Test]
@@ -64,23 +64,29 @@ namespace SniperDuel.Tests
             ToAiming();
             Assert.IsNotNull(auth.ShooterId);
             Assert.AreNotEqual(auth.ShooterId, auth.DefenderId);
-            Assert.AreEqual(cfg.ShotsPerTurn, auth.ShotsLeft);
+            Assert.AreEqual(WeaponCatalog.Get("rifle_scout").Shots, auth.ShotsLeft);
         }
 
         [Test]
-        public void BodyHitDealsServerDamageAndTurnContinues()
+        public void OneHitDealsDamageAndEndsTheTurn()
         {
             ToAiming();
             var defender = auth.GetPlayer(auth.DefenderId);
-            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(BodyShotAt(defender)));
+            string shooter = auth.ShooterId;
+            auth.Handle(shooter, OpCodes.ShotFired, Shot(BodyShotAt(defender)));
             var result = outbox.Of<ShotResultMsg>(OpCodes.ShotResult).Last();
             Assert.IsTrue(result.Valid);
             Assert.AreEqual(WeaponCatalog.Get("rifle_scout").Damage, result.DamageDealt);
             Assert.AreEqual(cfg.MaxHp - result.DamageDealt, defender.Hp);
             Assert.AreEqual(MatchStates.ResolveShot, auth.State);
-            Run(cfg.ResolveMinSeconds + 0.1f);
-            Assert.AreEqual(MatchStates.AimingShootingPhase, auth.State);
-            Assert.AreEqual(cfg.ShotsPerTurn - 1, auth.ShotsLeft);
+            Assert.IsTrue(result.TurnOver);
+            Assert.AreEqual(0, auth.ShotsLeft);
+            int hp = defender.Hp;
+            auth.Handle(shooter, OpCodes.ShotFired, Shot(BodyShotAt(defender)));
+            Run(cfg.HitPauseSeconds + 0.1f);
+            Assert.AreEqual(hp, defender.Hp, "nobody is hit twice in one turn");
+            Assert.AreEqual(MatchStates.HidingPhase, auth.State);
+            Assert.AreEqual(defender.UserId, auth.ShooterId, "the player who was hit shoots next");
         }
 
         [Test]
@@ -98,10 +104,10 @@ namespace SniperDuel.Tests
         {
             ToAiming();
             string shooter = auth.ShooterId;
-            for (int i = 0; i < cfg.ShotsPerTurn; i++)
+            for (int i = 0; i < WeaponCatalog.Get("rifle_scout").Shots; i++)
             {
                 auth.Handle(shooter, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Miss }));
-                Run(cfg.ResolveMinSeconds + 0.1f);
+                Run(0.8f);
             }
             Assert.AreEqual(MatchStates.HidingPhase, auth.State);
             Assert.AreEqual(shooter, auth.DefenderId);
@@ -138,7 +144,7 @@ namespace SniperDuel.Tests
             ToAiming();
             var defender = auth.GetPlayer(auth.DefenderId);
             string wallId = defender.Side == 0 ? "w0_tall_l" : "w1_tall_l";
-            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Wall, WallId = wallId, LocalHit = new[] { 1.2f, 1.0f } }));
+            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Miss, Pierced = new List<PierceMsg> { new PierceMsg { Kind = HitTypes.Wall, Id = wallId, LocalHit = new[] { 1.2f, 1.0f } } } }));
             var impact = outbox.Of<WallImpactMsg>(OpCodes.WallImpact).Single();
             Assert.AreEqual(wallId, impact.WallId);
             Assert.AreEqual(WeaponCatalog.Get("rifle_scout").HoleRadius, impact.Radius, 0.001f);
@@ -150,10 +156,12 @@ namespace SniperDuel.Tests
         public void BarrelExplodesOnlyOnce()
         {
             ToAiming();
-            // Shooting an already exploded barrel is a miss and does not re-trigger it.
+            // Shooting an already exploded barrel is a miss and does not re-trigger it. Far from both, so the turn goes on.
+            var d = auth.GetPlayer(auth.DefenderId);
+            auth.Handle(auth.DefenderId, OpCodes.PlayerMove, Wire.ToJson(new PlayerMoveMsg { X = d.Side == 0 ? -5f : 5f, Z = d.Side == 0 ? -17.5f : 17.5f }));
             auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Barrel, BarrelId = "b0_0" }));
             Assert.AreEqual(1, outbox.Of<BarrelExplodeMsg>(OpCodes.BarrelExplode).Count());
-            Run(cfg.ResolveMinSeconds + 0.2f);
+            Run(0.8f);
             auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Barrel, BarrelId = "b0_0" }));
             Assert.AreEqual(HitTypes.Miss, outbox.Of<ShotResultMsg>(OpCodes.ShotResult).Last().HitType);
             Assert.AreEqual(1, outbox.Of<BarrelExplodeMsg>(OpCodes.BarrelExplode).Count());
@@ -185,7 +193,7 @@ namespace SniperDuel.Tests
             ToAiming();
             var defender = auth.GetPlayer(auth.DefenderId);
             string shooter = auth.ShooterId;
-            int guard = 20;
+            int guard = 90; // one hit a turn, so it takes two of their turns
             while (auth.State != MatchStates.MatchEnd && guard-- > 0)
             {
                 if (auth.State == MatchStates.AimingShootingPhase && auth.ShooterId == shooter)
@@ -234,6 +242,105 @@ namespace SniperDuel.Tests
             var reveal = outbox.Sent.Single(s => s.op == OpCodes.PlayerMove);
             Assert.AreEqual(auth.ShooterId, reveal.to);
             Assert.AreEqual(3f, ((PlayerMoveMsg)reveal.payload).X, 0.001f);
+        }
+
+        [Test]
+        public void BulletsPassThroughCoverLoseDamageAndStillHit()
+        {
+            ToAiming();
+            var d = auth.GetPlayer(auth.DefenderId);
+            var shot = BodyShotAt(d);
+            shot.Pierced = new List<PierceMsg>
+            {
+                new PierceMsg { Kind = HitTypes.Wall, Id = "w" + d.Side + "_tall_l", LocalHit = new[] { 1f, 1f } },
+                new PierceMsg { Kind = HitTypes.Prop, Id = "p" + d.Side + "_0" },
+            };
+            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(shot));
+            var r = outbox.Of<ShotResultMsg>(OpCodes.ShotResult).Last();
+            Assert.AreEqual(HitTypes.Body, r.HitType);
+            Assert.AreEqual(23, r.DamageDealt, "40 x 0.75 x 0.75, rounded");
+            Assert.AreEqual(1, outbox.Of<WallImpactMsg>(OpCodes.WallImpact).Count());
+            Assert.Less(outbox.Of<PropStateMsg>(OpCodes.PropState).Last().Hp, 120);
+        }
+
+        [Test]
+        public void ArmourStopsBulletsEvenWhenAClientClaimsOtherwise()
+        {
+            ToAiming();
+            var d = auth.GetPlayer(auth.DefenderId);
+            var shot = BodyShotAt(d, HitTypes.Head);
+            shot.Pierced = new List<PierceMsg> { new PierceMsg { Kind = HitTypes.Prop, Id = "p" + d.Side + "_2" } };
+            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(shot));
+            Assert.AreEqual(HitTypes.Blocked, outbox.Of<ShotResultMsg>(OpCodes.ShotResult).Last().HitType);
+            Assert.AreEqual(cfg.MaxHp, d.Hp);
+        }
+
+        [Test]
+        public void BarrelsHurtByDistanceAndEndTheTurn()
+        {
+            int last = int.MaxValue;
+            foreach (float z in new[] { 14f, 15f, 16f, 17.4f })
+            {
+                SetUp();
+                ToAiming();
+                var d = auth.GetPlayer(auth.DefenderId);
+                float s = d.Side == 0 ? 1f : -1f;
+                auth.Handle(auth.DefenderId, OpCodes.PlayerMove, Wire.ToJson(new PlayerMoveMsg { X = 1.1f * s, Z = -z * s }));
+                auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(new ShotFiredMsg { HitType = HitTypes.Barrel, BarrelId = "b" + d.Side + "_0" }));
+                int damage = cfg.MaxHp - d.Hp;
+                Assert.Less(damage, last, "further away hurts less");
+                if (z < 16.5f) { Assert.Greater(damage, 0); Assert.AreEqual(0, auth.ShotsLeft); }
+                else Assert.AreEqual(0, damage);
+                last = damage;
+            }
+        }
+
+        [Test]
+        public void HidingIsFreeMovementButNotThroughCover()
+        {
+            ToAiming();
+            var d = auth.GetPlayer(auth.DefenderId);
+            float s = d.Side == 0 ? -1f : 1f;
+            void Go(float x, float z, string stance = Stances.Standing) => auth.Handle(d.UserId, OpCodes.PlayerMove, Wire.ToJson(new PlayerMoveMsg { X = x, Z = z * s, Stance = stance }));
+            Go(99f, 99f, Stances.Prone);
+            Assert.AreEqual(cfg.LaneHalfWidth, d.X, 0.001f);
+            Assert.AreEqual(cfg.MoveFarZ, d.Z * s, 0.001f);
+            Assert.AreEqual(Stances.Prone, d.Stance);
+            Go(0f, 2f, "flying");
+            Assert.GreaterOrEqual(d.Z * s, cfg.MoveNearZ - 0.001f);
+            Assert.AreEqual(Stances.Standing, d.Stance);
+            Go(2.8f * s, 13.05f); // inside the tall wall
+            Assert.GreaterOrEqual(System.Math.Abs(d.Z * s - 13f), 0.4f);
+        }
+
+        [Test]
+        public void DetourLeadsAroundCoverWithoutGettingStuck()
+        {
+            foreach (var arena in Arena.ArenaLayouts.All)
+            {
+                var walls = Arena.ArenaLayouts.Walls(arena);
+                var props = Arena.ArenaLayouts.Props(arena);
+                var barrels = Arena.ArenaLayouts.Barrels(arena);
+                var rng = new System.Random(3);
+                for (int i = 0; i < 300; i++)
+                {
+                    float x = (float)rng.NextDouble() * 10f - 5f, z = -12f - (float)rng.NextDouble() * 5.5f, gx = (float)rng.NextDouble() * 10f - 5f, gz = -12f - (float)rng.NextDouble() * 5.5f;
+                    MoveRules.Resolve(cfg, 0, ref x, ref z, walls, props, barrels);
+                    MoveRules.Resolve(cfg, 0, ref gx, ref gz, walls, props, barrels);
+                    float fx = x, fz = z;
+                    int steps = 0;
+                    for (; steps < 400 && System.Math.Abs(x - gx) + System.Math.Abs(z - gz) > 0.1f; steps++)
+                    {
+                        float tx = gx, tz = gz;
+                        MoveRules.Detour(cfg, 0, x, z, ref tx, ref tz, walls, props, barrels);
+                        float dx = tx - x, dz = tz - z, len = (float)System.Math.Sqrt(dx * dx + dz * dz), k = System.Math.Min(1f, 0.08f / System.Math.Max(len, 1e-4f));
+                        x += dx * k;
+                        z += dz * k;
+                        MoveRules.Resolve(cfg, 0, ref x, ref z, walls, props, barrels);
+                    }
+                    Assert.Less(steps, 400, $"{arena}: stuck on the way from {fx:0.0},{fz:0.0} to {gx:0.0},{gz:0.0} at {x:0.0},{z:0.0}");
+                }
+            }
         }
 
         [Test]

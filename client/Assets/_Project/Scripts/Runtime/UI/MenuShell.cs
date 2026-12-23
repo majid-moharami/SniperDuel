@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using SniperDuel.App;
 using SniperDuel.Content;
 using SniperDuel.Meta;
@@ -16,10 +17,15 @@ namespace SniperDuel.UI
         protected MetaService Meta => Shell.Meta;
         protected ProfileData Profile => Shell.Meta.Profile;
         public virtual LobbyStage.Shot StageShot => LobbyStage.Shot.Lobby;
+        /// <summary>Shown next to the back arrow; null on the lobby.</summary>
+        public virtual string Title => null;
+        /// <summary>Covers the 3D scene.</summary>
+        public virtual bool Solid => false;
 
         internal void Init(MenuShell shell, RectTransform root) { Shell = shell; Root = root; Build(); }
         internal void SetOpen(bool open)
         {
+            if (Root.gameObject.activeSelf == open && !open) return;
             Root.gameObject.SetActive(open);
             if (open) { OnOpen(); Refresh(); }
         }
@@ -28,12 +34,6 @@ namespace SniperDuel.UI
         public virtual void Refresh() { }
         protected virtual void OnOpen() { }
 
-        protected Text Title(string text)
-        {
-            var bar = UIFactory.Panel("Title", Root, UIFactory.Navy, true).At(0.03f, 0.925f, 0.55f, 0.985f);
-            return UIFactory.Text("Text", bar.transform, text, 52);
-        }
-
         /// <summary>Runs a profile action and reports the outcome with a sound and a short message.</summary>
         protected async void Run(System.Threading.Tasks.Task<string> action, string success, string sound = "ui_buy")
         {
@@ -41,12 +41,34 @@ namespace SniperDuel.UI
             Sfx.Ui(error == null ? sound : "ui_error");
             Shell.Toast(error ?? success, error != null);
         }
+
+        /// <summary>Buy or use button: price with its coin or gem, or a word.</summary>
+        protected static void SetAction(Button b, string label, int price, bool gems, bool enabled, Color color)
+        {
+            var icon = b.transform.Find("Price")?.GetComponent<Image>();
+            if (icon == null)
+            {
+                icon = UIFactory.Icon(UIFactory.Money(gems), b.transform, Color.white);
+                icon.name = "Price";
+            }
+            icon.enabled = price > 0;
+            icon.sprite = UIFactory.Sprite(UIFactory.Money(gems));
+            var text = b.transform.Find("Label").GetComponent<Text>();
+            text.text = price > 0 ? (string.IsNullOrEmpty(label) ? "" : label + "  ") + price.ToString("N0", CultureInfo.InvariantCulture) : label;
+            float s = text.fontSize * 1.35f;
+            icon.Box(1f, 0.5f, -s * 0.5f - 24f, 5f, s, s);
+            text.rectTransform.offsetMax = new Vector2(price > 0 ? -s - 30f : -20f, text.rectTransform.offsetMax.y);
+            b.interactable = enabled;
+            UIFactory.SetColor(b, color);
+        }
     }
 
-    /// <summary>Menu frame: currencies on top, page tabs at the bottom, messages, and the search overlay.</summary>
+    /// <summary>Menu frame: who you are and what you own on top, page tabs at the bottom, messages, and the search overlay.</summary>
     public sealed class MenuShell : MonoBehaviour
     {
-        public enum Page { Lobby, Heroes, Armory, Missions, Ranks, Settings }
+        public enum Page { Lobby, Heroes, Armory, Missions, Road, Maps, Profile, Settings }
+
+        public const float HeaderHeight = 176f, NavHeight = 168f;
 
         public event Action PlayOnline, PlayPractice, CancelSearch;
         public event Action<string> HostChanged;
@@ -54,18 +76,23 @@ namespace SniperDuel.UI
         public MetaService Meta { get; private set; }
         public GameContent Content { get; private set; }
         public LobbyStage Stage { get; private set; }
+        public RifleThumbs Thumbs { get; private set; }
         public Page Current { get; private set; }
         /// <summary>Server address, or null while the game is bots only.</summary>
         public string Host { get; private set; }
         public bool OnlineEnabled => Host != null;
 
+        sealed class NavItem { public Image Back, Icon; public Text Label; }
+
         readonly Dictionary<Page, MenuPage> pages = new Dictionary<Page, MenuPage>();
-        readonly Dictionary<Page, Image> tabs = new Dictionary<Page, Image>();
-        Text coins, gems, toast, searchText, searchHint;
-        Image toastPanel, missionBadge, dim;
-        GameObject searchPanel;
-        RectTransform searchRing;
-        float toastUntil;
+        readonly Dictionary<Page, NavItem> nav = new Dictionary<Page, NavItem>();
+        Text coins, gems, toast, searchText, searchHint, title;
+        Image toastPanel, backdrop, shade;
+        PlayerCard card;
+        GameObject missionBadge, searchPanel, titleRow;
+        RectTransform searchRing, searchRays;
+        float toastUntil, shownCoins = -1f, shownGems = -1f;
+        Page cameFrom;
 
         public static MenuShell Create(Transform parent, MetaService meta, GameContent content, string host)
         {
@@ -74,6 +101,7 @@ namespace SniperDuel.UI
             shell.Meta = meta;
             shell.Content = content;
             shell.Host = host;
+            shell.Thumbs = RifleThumbs.Create(parent, content);
             shell.Build(canvas.transform);
             meta.Changed += shell.Refresh;
             canvas.gameObject.SetActive(false);
@@ -86,55 +114,72 @@ namespace SniperDuel.UI
         {
             var drag = UIFactory.Image("Turn", canvas, new Color(0, 0, 0, 0), true).gameObject.AddComponent<DragSurface>();
             drag.gameObject.AddComponent<TurnStage>().Init(this, drag);
-            var shade = UIFactory.Image("Shade", canvas, new Color(0.03f, 0.05f, 0.1f, 0.75f)).At(0f, 0f, 1f, 0.42f);
-            shade.sprite = UIFactory.Sprite("gradient_v");
-            shade.rectTransform.localScale = new Vector3(1f, -1f, 1f); // dark at the bottom
+            shade = UIFactory.Gradient(UIFactory.Image("Shade", canvas, Color.white), UIFactory.Alpha(UIFactory.Night, 0f), UIFactory.Alpha(UIFactory.Night, 0.85f)).At(0f, 0f, 1f, 0.34f);
+            backdrop = UIFactory.Backdrop(canvas, UIFactory.Hex("2A5DAE"), UIFactory.Hex("142A56"));
 
-            dim = UIFactory.Image("Dim", canvas, new Color(0.03f, 0.05f, 0.1f, 0.62f));
             var safe = UIFactory.SafeArea(canvas);
-            var pageRoot = UIFactory.Stretch("Pages", safe).At(0f, 0.085f, 1f, 1f);
+            var pageRoot = UIFactory.Stretch("Pages", safe).Inset(0f, NavHeight, 0f, HeaderHeight);
             Add(Page.Lobby, new LobbyPage(), pageRoot);
             Add(Page.Heroes, new HeroesPage(), pageRoot);
             Add(Page.Armory, new ArmoryPage(), pageRoot);
             Add(Page.Missions, new MissionsPage(), pageRoot);
-            Add(Page.Ranks, new RanksPage(), pageRoot);
+            Add(Page.Road, new RoadPage(), pageRoot);
+            Add(Page.Maps, new MapsPage(), pageRoot);
+            Add(Page.Profile, new ProfilePage(), pageRoot);
             Add(Page.Settings, new SettingsPage(), pageRoot);
 
-            coins = Pill(safe, "icon_coin", UIFactory.Gold, 0.58f, 0.775f);
-            gems = Pill(safe, "icon_gem", UIFactory.GemBlue, 0.79f, 0.975f);
+            // Header: the player card on the lobby, a back arrow and the title elsewhere; money always on the right.
+            card = PlayerCard.Create(safe, false).Top(22f, 132f, UIFactory.Edge, 0f, 0f, 0f);
+            ((RectTransform)card.transform).offsetMax = new Vector2(UIFactory.Edge + 500f, -22f);
+            var open = card.gameObject.AddComponent<GameButton>();
+            open.onClick.AddListener(() => { Sfx.Ui("ui_click"); Open(Page.Profile); });
+            card.gameObject.AddComponent<PressScale>();
+            titleRow = UIFactory.Stretch("TitleRow", safe).Top(22f, 132f, UIFactory.Edge, 480f).gameObject;
+            UIFactory.Button("Back", titleRow.transform, "", UIFactory.Sky, () => Open(cameFrom), 40, "icon_back", "ui_back").Box(0f, 0.5f, 56f, 0f, 112f, 112f);
+            title = UIFactory.Text("Title", titleRow.transform, "", 60, TextAnchor.MiddleLeft).Fit(30).Inset(136f, 0f, 0f, 0f);
 
-            var nav = UIFactory.Image("Nav", safe, new Color(0.04f, 0.065f, 0.12f, 0.98f), true).At(0f, 0f, 1f, 0.085f);
-            nav.rectTransform.offsetMin = new Vector2(0f, -200f); // runs under the gesture bar
-            var items = new[] { (Page.Lobby, "DUEL", "icon_crosshair"), (Page.Heroes, "HEROES", "icon_hero"), (Page.Armory, "ARMORY", "icon_rifle"), (Page.Missions, "MISSIONS", "icon_mission"), (Page.Ranks, "RANKS", "icon_trophy") };
+            coins = Money(safe, false, -UIFactory.Edge, 224f);
+            gems = Money(safe, true, -UIFactory.Edge - 244f, 172f);
+
+            var bar = UIFactory.Image("Nav", safe, UIFactory.Night, true).Bottom(0f, NavHeight - 14f);
+            bar.rectTransform.offsetMin = new Vector2(-400f, -200f); // runs under the gesture bar
+            bar.rectTransform.offsetMax = new Vector2(400f, NavHeight - 14f);
+            UIFactory.Image("Line", bar.transform, UIFactory.Ink).Top(0f, 7f);
+            UIFactory.Image("Light", bar.transform, UIFactory.Deep).Top(7f, 5f);
+            var items = new[] { (Page.Heroes, "HEROES", "icon_hero"), (Page.Armory, "ARMORY", "icon_rifle"), (Page.Lobby, "DUEL", "icon_crosshair"), (Page.Missions, "MISSIONS", "icon_mission"), (Page.Road, "TROPHIES", "icon_trophy") };
             for (int i = 0; i < items.Length; i++)
             {
                 var (page, label, icon) = items[i];
-                var tab = UIFactory.Image("Tab" + label, safe, new Color(1, 1, 1, 0.004f), true).At(i / 5f, 0f, (i + 1) / 5f, 0.085f);
-                var b = tab.gameObject.AddComponent<Button>();
+                var hit = UIFactory.Image("Tab" + label, safe, new Color(1, 1, 1, 0f), true).Bottom(0f, NavHeight, 0f, 0f, i / 5f, (i + 1) / 5f);
+                var b = hit.gameObject.AddComponent<Button>();
                 b.transition = Selectable.Transition.None;
                 b.onClick.AddListener(() => { Sfx.Ui("ui_click"); Open(page); });
-                UIFactory.Icon(icon, tab.transform, UIFactory.Muted).At(0.25f, 0.4f, 0.75f, 0.9f);
-                UIFactory.Text("Label", tab.transform, label, 26, TextAnchor.MiddleCenter, UIFactory.Muted).At(0f, 0.08f, 1f, 0.4f);
-                tabs[page] = tab;
-                if (page == Page.Missions)
-                {
-                    missionBadge = UIFactory.Panel("Badge", tab.transform, UIFactory.Danger).Box(0.72f, 0.82f, 0f, 0f, 34f, 34f);
-                    UIFactory.Text("N", missionBadge.transform, "!", 26);
-                }
+                hit.gameObject.AddComponent<PressScale>();
+                var item = new NavItem { Back = UIFactory.Card("Raised", hit.transform, UIFactory.Sky).Inset(5f, 10f, 5f, 0f) };
+                item.Icon = UIFactory.Icon(icon, hit.transform, Color.white);
+                item.Label = UIFactory.Text("Label", hit.transform, label, 27).Fit().Bottom(16f, 40f, 8f, 8f);
+                nav[page] = item;
+                if (page == Page.Missions) missionBadge = UIFactory.Badge(hit.transform);
             }
+            missionBadge.transform.SetAsLastSibling();
+            ((RectTransform)missionBadge.transform).anchoredPosition = new Vector2(-40f, -26f);
 
-            toastPanel = UIFactory.Panel("Toast", safe, UIFactory.Navy, true).At(0.1f, 0.8f, 0.9f, 0.85f);
-            toast = UIFactory.Text("Text", toastPanel.transform, "", 36);
+            toastPanel = UIFactory.Ribbon("Toast", safe, UIFactory.Sky).Top(HeaderHeight + 20f, 96f, 70f, 70f);
+            toast = UIFactory.Text("Text", toastPanel.transform, "", 38).Fit().Inset(46f, 12f, 46f, 6f);
             toastPanel.gameObject.SetActive(false);
 
-            var overlay = UIFactory.Image("Searching", canvas, new Color(0.03f, 0.05f, 0.1f, 0.86f), true);
+            var overlay = UIFactory.Gradient(UIFactory.Image("Searching", canvas, Color.white, true), UIFactory.Alpha(UIFactory.Hex("2A5DAE"), 0.94f), UIFactory.Alpha(UIFactory.Night, 0.97f));
             searchPanel = overlay.gameObject;
-            var ring = UIFactory.Icon("ring", overlay.transform, UIFactory.Accent).Box(0.5f, 0.6f, 0f, 0f, 420f, 420f);
+            var rays = UIFactory.Image("Rays", overlay.transform, new Color(1f, 1f, 1f, 0.1f)).Box(0.5f, 0.6f, 0f, 0f, 1500f, 1500f);
+            rays.sprite = UIFactory.Sprite("rays");
+            searchRays = rays.rectTransform;
+            var ring = UIFactory.Image("Ring", overlay.transform, UIFactory.Accent).Box(0.5f, 0.6f, 0f, 0f, 380f, 380f);
+            ring.sprite = UIFactory.Sprite("btn_round");
             searchRing = ring.rectTransform;
-            UIFactory.Icon("icon_crosshair", ring.transform, Color.white).At(0.15f, 0.15f, 0.85f, 0.85f);
-            searchText = UIFactory.Text("Text", overlay.transform, "", 60).At(0f, 0.42f, 1f, 0.48f);
-            searchHint = UIFactory.Text("Hint", overlay.transform, "", 34, TextAnchor.MiddleCenter, UIFactory.Muted).At(0.1f, 0.34f, 0.9f, 0.41f);
-            UIFactory.Button("Cancel", overlay.transform, "CANCEL", UIFactory.Slate, () => CancelSearch?.Invoke(), 44, null, true, "ui_back").At(0.3f, 0.22f, 0.7f, 0.28f);
+            UIFactory.Icon("icon_crosshair", ring.transform, Color.white).At(0.16f, 0.19f, 0.84f, 0.87f);
+            searchText = UIFactory.Text("Text", overlay.transform, "", 72).At(0f, 0.4f, 1f, 0.47f);
+            searchHint = UIFactory.Note("Hint", overlay.transform, "", 34, TextAnchor.MiddleCenter).At(0.1f, 0.35f, 0.9f, 0.4f);
+            UIFactory.Button("Cancel", overlay.transform, "CANCEL", UIFactory.Danger, () => CancelSearch?.Invoke(), 46, null, "ui_back").Box(0.5f, 0.22f, 0f, 0f, 420f, 130f);
             searchPanel.SetActive(false);
         }
 
@@ -146,13 +191,11 @@ namespace SniperDuel.UI
             rt.gameObject.SetActive(false);
         }
 
-        static Text Pill(Transform root, string icon, Color tint, float x0, float x1)
+        static Text Money(Transform root, bool gem, float right, float width)
         {
-            var p = UIFactory.Panel(icon, root, UIFactory.Navy).At(x0, 0.947f, x1, 0.985f);
-            UIFactory.Icon(icon, p.transform, tint).Box(0f, 0.5f, 36f, 0f, 46f, 46f);
-            var t = UIFactory.Text("Value", p.transform, "0", 36, TextAnchor.MiddleRight);
-            t.rectTransform.offsetMax = new Vector2(-20f, 0f);
-            return t;
+            var p = UIFactory.Pill(gem ? "Gems" : "Coins", root, UIFactory.Alpha(UIFactory.Ink, 0.82f)).Box(1f, 1f, right - width * 0.5f + 6f, -88f, width - 12f, 62f);
+            UIFactory.Icon(UIFactory.Money(gem), p.transform, Color.white).Box(0f, 0.5f, 22f, 2f, 80f, 80f);
+            return UIFactory.Text("Value", p.transform, "0", 36, TextAnchor.MiddleRight).Fit().Inset(62f, 0f, 22f, 0f);
         }
 
         public void Show(LobbyStage stage, Page page = Page.Lobby)
@@ -170,15 +213,23 @@ namespace SniperDuel.UI
 
         public void Open(Page page)
         {
+            // Maps, profile and settings open from another page; the arrow goes back there.
+            if (page != Current) cameFrom = nav.ContainsKey(page) || !nav.ContainsKey(Current) ? Page.Lobby : Current;
             Current = page;
-            Stage?.Show(pages[page].StageShot);
-            dim.enabled = page == Page.Missions || page == Page.Ranks || page == Page.Settings; // reading pages
-            foreach (var kv in tabs)
+            var p = pages[page];
+            Stage?.Show(p.StageShot);
+            backdrop.gameObject.SetActive(p.Solid);
+            shade.enabled = page == Page.Lobby;
+            card.gameObject.SetActive(p.Title == null);
+            titleRow.SetActive(p.Title != null);
+            title.text = p.Title;
+            foreach (var kv in nav)
             {
                 bool on = kv.Key == page;
-                kv.Value.color = on ? new Color(1f, 0.58f, 0.1f, 0.16f) : new Color(1, 1, 1, 0.004f);
-                foreach (var g in kv.Value.GetComponentsInChildren<Graphic>())
-                    if (g != kv.Value && !g.transform.IsChildOf(missionBadge.transform)) g.color = on ? UIFactory.Accent : UIFactory.Muted;
+                kv.Value.Back.enabled = on;
+                kv.Value.Icon.Box(0.5f, 0f, 0f, on ? 108f : 92f, on ? 112f : 84f, on ? 112f : 84f);
+                kv.Value.Icon.color = on ? Color.white : UIFactory.Hex("8FA9D6");
+                kv.Value.Label.color = on ? Color.white : UIFactory.Hex("8FA9D6");
             }
             foreach (var kv in pages) kv.Value.SetOpen(kv.Key == page);
             Refresh();
@@ -188,19 +239,19 @@ namespace SniperDuel.UI
         {
             if (!gameObject.activeInHierarchy || Stage == null) return;
             var p = Meta.Profile;
-            coins.text = p.Coins.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
-            gems.text = p.Gems.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
-            missionBadge.gameObject.SetActive(p.DailyReady || p.Missions.Exists(m => !m.Claimed && m.Progress >= m.Target));
-            if (Current != Page.Heroes) Stage.SetHero(p.CharacterId, p.SkinId);
+            card.Set(p);
+            missionBadge.SetActive(p.DailyReady || p.Missions.Exists(m => !m.Claimed && m.Progress >= m.Target));
+            if (Current != Page.Heroes) Stage.SetHero(p.CharacterId, p.SkinId, p.WeaponId, p.OutfitOf(p.CharacterId));
             pages[Current].Refresh();
         }
 
         public void Toast(string text, bool isError = false)
         {
             toast.text = text;
-            toastPanel.color = isError ? new Color(0.55f, 0.12f, 0.12f, 0.96f) : UIFactory.Navy;
+            toastPanel.color = isError ? UIFactory.Danger : UIFactory.Friendly;
             toastPanel.gameObject.SetActive(true);
-            toastUntil = Time.unscaledTime + 2.6f;
+            toastPanel.transform.localScale = new Vector3(1f, 0.2f, 1f);
+            toastUntil = Time.unscaledTime + 2.4f;
         }
 
         public void RaiseOnline() => PlayOnline?.Invoke();
@@ -217,8 +268,27 @@ namespace SniperDuel.UI
 
         void Update()
         {
-            if (toastPanel.gameObject.activeSelf && Time.unscaledTime > toastUntil) toastPanel.gameObject.SetActive(false);
-            if (searchPanel.activeSelf) searchRing.localScale = Vector3.one * (1f + Mathf.Sin(Time.unscaledTime * 3f) * 0.05f);
+            float dt = Time.unscaledDeltaTime;
+            if (toastPanel.gameObject.activeSelf)
+            {
+                toastPanel.transform.localScale = new Vector3(1f, Mathf.MoveTowards(toastPanel.transform.localScale.y, 1f, dt * 7f), 1f);
+                if (Time.unscaledTime > toastUntil) toastPanel.gameObject.SetActive(false);
+            }
+            if (searchPanel.activeSelf)
+            {
+                searchRing.localScale = Vector3.one * (1f + Mathf.Sin(Time.unscaledTime * 4f) * 0.05f);
+                searchRays.Rotate(0f, 0f, dt * 14f);
+            }
+            Count(coins, ref shownCoins, Meta.Profile.Coins, dt);
+            Count(gems, ref shownGems, Meta.Profile.Gems, dt);
+        }
+
+        /// <summary>Money runs up and down to its new value, so a purchase or reward is felt.</summary>
+        static void Count(Text t, ref float shown, int wanted, float dt)
+        {
+            if (shown == wanted) return;
+            shown = shown < 0f ? wanted : Mathf.MoveTowards(shown, wanted, Mathf.Max(60f, Mathf.Abs(wanted - shown) * 5f) * dt);
+            t.text = Mathf.RoundToInt(shown).ToString("N0", CultureInfo.InvariantCulture);
         }
 
         /// <summary>Dragging empty space turns the hero.</summary>

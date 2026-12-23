@@ -35,6 +35,30 @@ def('shot_scout', 1.45, shot({ crackF: 2600, crackDecay: 0.005, bodyHi: 5200, bo
 def('shot_breaker', 1.8, shot({ crackF: 1700, crackDecay: 0.007, bodyHi: 3600, bodyLo: 240, bodyDecay: 0.085, thumpHi: 150, thumpLo: 42, thumpDecay: 0.15, thump: 2.1, drive: 3.4, tapF: 1900, taps: [[0.1, 0.5], [0.18, 0.45], [0.3, 0.4], [0.45, 0.34], [0.66, 0.26], [0.9, 0.18], [1.18, 0.11]], tail: 1.3, tailF: 1200, tailDecay: 0.36 }), { fade: 0.35 });
 def('shot_hawk', 1.25, shot({ crackF: 4300, crackDecay: 0.006, bodyHi: 8500, bodyLo: 700, bodyDecay: 0.032, thumpHi: 260, thumpLo: 88, thumpDecay: 0.045, thump: 0.75, drive: 2.3, tapF: 4600, taps: [[0.07, 0.48], [0.125, 0.42], [0.2, 0.4], [0.31, 0.33], [0.45, 0.26], [0.6, 0.18], [0.78, 0.1]], tail: 0.95, tailF: 2900, tailDecay: 0.21 }), { fade: 0.35 });
 
+// Viper: short, dry and snappy, so five in a row don't turn into mud.
+def('shot_viper', 0.95, shot({ crackF: 3400, crackDecay: 0.004, bodyHi: 6400, bodyLo: 520, bodyDecay: 0.028, thumpHi: 230, thumpLo: 96, thumpDecay: 0.036, thump: 0.8, drive: 2.9, tapF: 3300, taps: [[0.06, 0.36], [0.11, 0.3], [0.18, 0.24], [0.28, 0.16], [0.41, 0.09]], tail: 0.6, tailF: 1700, tailDecay: 0.14 }), { fade: 0.25 });
+// Longbow: an old hunting rifle, round and warm with a long valley echo.
+def('shot_longbow', 2.1, shot({ crackF: 2100, crackDecay: 0.006, bodyHi: 4300, bodyLo: 330, bodyDecay: 0.07, thumpHi: 165, thumpLo: 54, thumpDecay: 0.11, thump: 1.6, drive: 2.2, tapF: 2300, taps: [[0.14, 0.4], [0.29, 0.42], [0.5, 0.36], [0.78, 0.3], [1.1, 0.2], [1.5, 0.12]], tail: 1.2, tailF: 1500, tailDecay: 0.42 }), { fade: 0.5 });
+// Arc: a charge that snaps, then an electric zap falling in pitch.
+def('shot_arc', 1.3, (out, r) => {
+  let b = buf(1.3), p = 0, q = 0;
+  for (let i = 0; i < b.length; i++) {
+    const t = i / SR;
+    const f = t < 0.05 ? 500 + 60000 * t * t * 8 : 90 + 2600 * Math.exp(-(t - 0.05) / 0.055);
+    p += (TAU * f) / SR; q += (TAU * f * 1.503) / SR;
+    const env = t < 0.05 ? (t / 0.05) ** 2 * 0.4 : Math.exp(-(t - 0.05) / 0.17);
+    b[i] = (Math.sin(p + 1.8 * Math.sin(q)) * 0.8 + Math.sign(Math.sin(p * 0.5)) * 0.25) * env;
+  }
+  burst(b, r, { t: 0.05, decay: 0.012, amp: 1.6, type: 'hp', f: 3000 });
+  burst(b, r, { t: 0.05, decay: 0.06, amp: 1, type: 'bp', f: (t) => 900 + 4200 * Math.exp(-t / 0.05), q: 1.4 });
+  drop(b, { f0: 210, f1: 48, fall: 0.05, decay: 0.12, amp: 1.6, t: 0.05 });
+  b = drive(b, 2.2);
+  mixInto(out, b);
+  const rep = diffuse(filter(b, 'hp', 200));
+  [[0.11, 0.3], [0.22, 0.24], [0.38, 0.16], [0.6, 0.09]].forEach(([t, g], i) => mixInto(out, filter(rep, 'lp', 3600 * 0.75 ** i), t, g));
+  debris(out, r, { from: 0.1, to: 0.8, count: 34, f: 5200, amp: 0.4, decay: 0.002, q: 4 }); // sparks
+}, { fade: 0.35 });
+
 /** Short steel-on-steel contact. */
 function clack(out, r, t, amp, f = 1, ring = 1) {
   burst(out, r, { t, decay: 0.004, amp: amp * 0.9, type: 'bp', f: 3200 * f, q: 0.7 });
@@ -152,6 +176,12 @@ def('grenade_pin', 0.45, (out, r) => {
 }, { fade: 0.25, press: 2 });
 
 // ---------------------------------------------------------------- feedback and UI
+
+/** Something was heard over there: a soft two-tone sonar blip. */
+def('ping', 0.6, (out) => {
+  mixInto(out, bell(1320, 0.5, { attack: 0.004, sparkle: 0.1 }), 0, 0.7);
+  mixInto(out, bell(1760, 0.45, { attack: 0.004, sparkle: 0.1 }), 0.07, 0.5);
+}, { fade: 0.3 });
 
 const withRoom = (x, seconds, wet, damp = 0.4) => mixInto(x, reverb(x, seconds, damp), 0, wet);
 function notes(out, list, voice) { for (const [t, m, g = 1] of list) mixInto(out, voice(midi(m)), t, g); return out; }

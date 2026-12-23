@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 34e7c99ab95f643478eb22154e243edf, type: 3}
+  m_Name: Weapon_Longbow
+  m_EditorClassIdentifier: SniperDuel.Runtime::SniperDuel.Content.WeaponDefinition
+  id: rifle_longbow
+  displayName: Longbow
+  description: Old walnut hunting rifle. Two shots, both hurt.
+  fireSound: shot_longbow
+  tracerColor: {r: 1, g: 0.8, b: 0.5, a: 1}

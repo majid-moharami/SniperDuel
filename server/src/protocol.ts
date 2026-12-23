@@ -32,8 +32,10 @@ const Phase = {
 const HitType = {
     BODY: 'BODY',
     HEAD: 'HEAD',
-    WALL: 'WALL',
     BARREL: 'BARREL',
+    BLOCKED: 'BLOCKED',   // stopped by armoured cover
+    // Only inside ShotFiredMsg.pierced: these never stop a bullet.
+    WALL: 'WALL',
     PROP: 'PROP',
     COVER: 'COVER',
     MISS: 'MISS',
@@ -54,6 +56,7 @@ const GadgetStage = {
 const Stance = {
     STAND: 'STAND',
     CROUCH: 'CROUCH',
+    PRONE: 'PRONE',
 };
 
 interface PlayerStateMsg {
@@ -63,10 +66,13 @@ interface PlayerStateMsg {
     hp: number;
     maxHp: number;
     x: number;
+    z: number;
     stance: string;
     weaponId: string;
     characterId: string;
-    skinId: string;
+    skinId: string;     // rifle paint
+    outfitId: string;
+    frameId: string;    // profile picture frame
     isBot: boolean;
     connected: boolean;
     trophies: number;
@@ -142,13 +148,20 @@ interface ChunkTransformMsg {
     rot: number[];
 }
 
+/** Something a bullet went through on its way, in order. */
+interface PierceMsg {
+    kind: string;           // WALL, PROP or COVER
+    id?: string;
+    localHit?: number[];    // [x,y] wall-local metres (WALL only)
+    worldHit?: number[];
+}
+
 interface ShotFiredMsg {
-    hitType?: string;
+    hitType?: string;       // where it ended: BODY, HEAD, BARREL, BLOCKED or MISS
     targetId?: string;
-    wallId?: string;
     barrelId?: string;
-    propId?: string;
-    localHit?: number[];
+    propId?: string;        // BLOCKED only
+    pierced?: PierceMsg[];
     worldHit?: number[];
     origin?: number[];
     dir?: number[];
@@ -163,6 +176,8 @@ interface ShotResultMsg {
     damageDealt?: number;
     remainingHp?: number;
     isHeadshot?: boolean;
+    turnOver?: boolean;     // the hit ended the turn
+    pierced?: PierceMsg[];
     shotsLeft: number;
     origin?: number[];
     worldHit?: number[];

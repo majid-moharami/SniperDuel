@@ -20,5 +20,4 @@ Each generator takes a few seconds.
   seamlessly; import them as PCM, ADPCM or Vorbis, because MP3 adds padding that breaks the loop.
 - **Textures:** 512x512, tile in both directions. `_C` is sRGB colour. `_N` is a +Y (Unity/OpenGL) normal map: import as
   Normal map, not sRGB. `brick` is 4 bricks x 8 courses for a 1 m x 1 m tile.
-- **UI:** white with alpha, so tint freely. 9-slice borders: `panel_round` 32 px on all sides; `panel_slant` 40 px left and
-  right, 0 top and bottom (the slant distorts if stretched vertically).
+- **UI:** `icon_*` are white with a dark outline, `color_*` are full colour, `wear_*` are the three layers of an outfit card, and the shapes (`btn`, `card`, `frame`, `pill`, `ribbon`...) are white, so tint them. Unity gets the 9-slice borders from `ProjectImport.cs`. How they are used: [docs/DESIGN_SYSTEM.md](../../docs/DESIGN_SYSTEM.md).

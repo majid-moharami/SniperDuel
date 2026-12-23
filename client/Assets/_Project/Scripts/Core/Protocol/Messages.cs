@@ -28,11 +28,13 @@ namespace SniperDuel.Protocol
         public int Side;            // 0 = south (z < 0), 1 = north (z > 0)
         public int Hp;
         public int MaxHp;
-        public float X;             // lateral lane position (world x)
+        public float X, Z;          // world position on the player's own side
         public string Stance = Stances.Standing;
         public string WeaponId;
         public string CharacterId;
-        public string SkinId;
+        public string SkinId;       // rifle paint
+        public string OutfitId;     // clothes; null or "original" = the hero's own
+        public string FrameId;      // profile picture frame
         public bool IsBot;
         public bool Connected = true;
         public int Trophies;
@@ -64,7 +66,7 @@ namespace SniperDuel.Protocol
     public sealed class UseGadgetMsg
     {
         public string Gadget;
-        public float X;             // FRAG: lane position to land at
+        public float X, Z;          // FRAG: where to land
     }
 
     public sealed class GadgetEventMsg
@@ -150,14 +152,22 @@ namespace SniperDuel.Protocol
         public float[] Dir;
     }
 
+    /// <summary>Something a bullet went through on its way, in order.</summary>
+    public sealed class PierceMsg
+    {
+        public string Kind;         // WALL, PROP or COVER
+        public string Id;
+        public float[] LocalHit;    // [x,y] wall-local metres (WALL only)
+        public float[] WorldHit;    // [x,y,z] where it went in
+    }
+
     public sealed class ShotFiredMsg
     {
-        public string HitType;
+        public string HitType;      // where it ended: BODY, HEAD, BARREL, BLOCKED or MISS
         public string TargetId;
-        public string WallId;
         public string BarrelId;
-        public string PropId;
-        public float[] LocalHit;    // [x,y] wall-local metres (WALL only)
+        public string PropId;       // BLOCKED only
+        public List<PierceMsg> Pierced;
         public float[] WorldHit;    // [x,y,z]
         public float[] Origin;      // [x,y,z] muzzle
         public float[] Dir;         // [x,y,z]
@@ -173,6 +183,8 @@ namespace SniperDuel.Protocol
         public int DamageDealt;
         public int RemainingHp;
         public bool IsHeadshot;
+        public bool TurnOver;       // the hit ended the turn
+        public List<PierceMsg> Pierced;
         public int ShotsLeft;
         public float[] Origin;
         public float[] WorldHit;

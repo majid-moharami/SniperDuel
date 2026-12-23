@@ -100,6 +100,14 @@ namespace SniperDuel.App
         public Task<string> UpgradeWeapon(string id) => Do(p => Economy.UpgradeWeapon(p, id), "upgrade_weapon", new { weaponId = id });
         public Task<string> BuyHero(string id) => Do(p => Economy.BuyHero(p, id), "buy_hero", new { characterId = id });
         public Task<string> BuySkin(string id) => Do(p => Economy.BuySkin(p, id), "buy_skin", new { skinId = id });
+        public Task<string> BuyOutfit(string hero, string style) => Do(p => Economy.BuyOutfit(p, Outfits.Key(hero, style)), "buy_outfit", new { outfitId = Outfits.Key(hero, style) });
+        public Task<string> WearOutfit(string hero, string style) => Do(p => Economy.WearOutfit(p, Outfits.Key(hero, style)), "wear_outfit", new { outfitId = Outfits.Key(hero, style) });
+        public Task<string> SetProfile(string frame = null, string title = null, string banner = null, string avatar = null) =>
+            Do(p => Economy.SetProfile(p, frame, title, banner, avatar), "set_profile", new { frameId = frame, titleId = title, bannerId = banner, avatarId = avatar });
+
+        /// <summary>Map opened by the last duel, until it has been played once. The next duel goes there.</summary>
+        public string FreshMap { get; set; }
+
         public Task<string> ClaimDaily() => Do(p => Economy.ClaimDaily(p, Today), "claim_daily", null);
         public Task<string> ClaimMission(string id) => Do(p => Economy.ClaimMission(p, id), "claim_mission", new { missionId = id });
 
@@ -129,9 +137,11 @@ namespace SniperDuel.App
         {
             if (Online) return new Reward { Stats = stats };
             Economy.Normalize(local, Today);
+            int best = local.BestTrophies;
             var r = ranked
                 ? Economy.ApplyMatch(local, won, won ? Economy.BotWinCoins : Economy.BotLossCoins, won ? Economy.BotWinTrophies : Economy.BotLossTrophies, stats)
                 : Economy.ApplyMatch(local, won, won ? Economy.PracticeWinCoins : Economy.PracticeLossCoins, 0, stats);
+            foreach (var map in Arena.ArenaLayouts.Infos) if (map.Trophies > best && map.Trophies <= local.BestTrophies) FreshMap = map.Id;
             SaveLocal();
             Changed?.Invoke();
             return r;

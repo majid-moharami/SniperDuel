@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using SniperDuel.App;
+using SniperDuel.Meta;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
@@ -9,24 +10,53 @@ using UnityEngine.UI;
 namespace SniperDuel.UI
 {
     /// <summary>
-    /// The game's look in code: dark navy slanted panels, an orange accent and one bold condensed font.
-    /// Portrait reference resolution 1080x1920. Icons and shapes come from Resources/UI (made by tools/media).
+    /// The game's design system: colours, type, layout helpers and components. Rules are in docs/DESIGN_SYSTEM.md; the
+    /// short version: sunny yellow is only for the one main action of a screen, blue is for choices, green is for
+    /// buying and claiming, everything you can press has a dark outline and a lip, and every size is a reference
+    /// pixel on a 1080 wide portrait screen. Shapes and icons come from Resources/UI (made by tools/media).
     /// </summary>
     public static class UIFactory
     {
-        public static readonly Color Navy = new Color(0.055f, 0.09f, 0.165f, 0.94f);
-        public static readonly Color NavyLight = new Color(0.13f, 0.2f, 0.33f, 0.96f);
-        public static readonly Color Slate = new Color(0.24f, 0.33f, 0.48f, 1f);
-        public static readonly Color Accent = new Color(1f, 0.58f, 0.1f);
-        public static readonly Color Danger = new Color(0.93f, 0.24f, 0.2f);
-        public static readonly Color Friendly = new Color(0.27f, 0.8f, 0.42f);
-        public static readonly Color Gold = new Color(1f, 0.8f, 0.25f);
-        public static readonly Color GemBlue = new Color(0.35f, 0.85f, 1f);
-        public static readonly Color Muted = new Color(0.68f, 0.76f, 0.88f);
+        // Surfaces, dark to light.
+        public static readonly Color Ink = Hex("0B1322");
+        public static readonly Color Night = Hex("132445");
+        public static readonly Color Deep = Hex("1C3A6E");
+        public static readonly Color Surface = Hex("2C5596");
+        public static readonly Color SurfaceHi = Hex("3E74C4");
+        public static readonly Color Well = new Color(0.03f, 0.06f, 0.13f, 0.62f);
+        public static readonly Color Slate = Hex("6C82A8");
+        // Meaning.
+        public static readonly Color Accent = Hex("FFB81C");
+        public static readonly Color Sky = Hex("2FA0FF");
+        public static readonly Color Friendly = Hex("43CF56");
+        public static readonly Color Danger = Hex("FF4B4B");
+        public static readonly Color Gold = Hex("FFD24A");
+        public static readonly Color GemBlue = Hex("5FE0FF");
+        public static readonly Color Muted = Hex("B9CDEE");
+        /// <summary>Captions on a yellow card.</summary>
+        public static readonly Color OnAccent = Hex("4A2C00");
 
-        static Font font;
-        public static Font Font => font != null ? font
-            : font = Resources.Load<Font>("Fonts/Oswald-Bold") ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        public const float Edge = 28f;      // side margin of every screen
+        public const float Gap = 14f;       // between cards
+
+        public static Color Hex(string hex) => ColorUtility.TryParseHtmlString("#" + hex, out var c) ? c : Color.white;
+        public static Color Alpha(Color c, float a) => new Color(c.r, c.g, c.b, a);
+
+        public static Color Tier(HeroTier t) => t switch
+        {
+            HeroTier.Common => Hex("5B9BD8"),
+            HeroTier.Rare => Hex("2FBF71"),
+            HeroTier.Epic => Hex("A45CFF"),
+            HeroTier.Legendary => Hex("FF9A2E"),
+            _ => Hex("7C8FB0"),
+        };
+
+        static Font display, body;
+        /// <summary>Titles, buttons, numbers. Always outlined.</summary>
+        public static Font Display => display != null ? display : display = Load("Roboto-BlackItalic");
+        /// <summary>Sentences and small print.</summary>
+        public static Font Body => body != null ? body : body = Load("Roboto-Bold");
+        static Font Load(string name) => Resources.Load<Font>("Fonts/" + name) ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
         static readonly Dictionary<string, Sprite> sprites = new Dictionary<string, Sprite>();
         public static Sprite Sprite(string name)
@@ -44,6 +74,7 @@ namespace SniperDuel.UI
             UnityEngine.Object.DontDestroyOnLoad(go);
         }
 
+        /// <summary>1080 reference pixels wide on phones, at least 1920 high; tablets get extra width.</summary>
         public static Canvas Canvas(string name, int order, Transform parent = null)
         {
             var go = new GameObject(name, typeof(RectTransform));
@@ -54,7 +85,7 @@ namespace SniperDuel.UI
             var scaler = go.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1080, 1920);
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             go.AddComponent<GraphicRaycaster>();
             return c;
         }
@@ -85,6 +116,15 @@ namespace SniperDuel.UI
             return rt;
         }
 
+        /// <summary>Fills the parent, leaving these margins.</summary>
+        public static T Inset<T>(this T c, float left, float bottom, float right, float top) where T : Component
+        {
+            var rt = Fill((RectTransform)c.transform);
+            rt.offsetMin = new Vector2(left, bottom);
+            rt.offsetMax = new Vector2(-right, -top);
+            return c;
+        }
+
         /// <summary>Anchors a rect to a fraction of its parent: left, bottom, right, top in 0..1.</summary>
         public static T At<T>(this T c, float x0, float y0, float x1, float y1) where T : Component
         {
@@ -92,6 +132,28 @@ namespace SniperDuel.UI
             rt.anchorMin = new Vector2(x0, y0);
             rt.anchorMax = new Vector2(x1, y1);
             rt.offsetMin = rt.offsetMax = Vector2.zero;
+            return c;
+        }
+
+        /// <summary>A row <paramref name="y"/> below the top edge, between x0 and x1 of the width, with side margins.</summary>
+        public static T Top<T>(this T c, float y, float h, float left = 0f, float right = 0f, float x0 = 0f, float x1 = 1f) where T : Component
+        {
+            var rt = (RectTransform)c.transform;
+            rt.anchorMin = new Vector2(x0, 1f);
+            rt.anchorMax = new Vector2(x1, 1f);
+            rt.offsetMin = new Vector2(left, -y - h);
+            rt.offsetMax = new Vector2(-right, -y);
+            return c;
+        }
+
+        /// <summary>Same as <see cref="Top{T}"/>, measured from the bottom edge.</summary>
+        public static T Bottom<T>(this T c, float y, float h, float left = 0f, float right = 0f, float x0 = 0f, float x1 = 1f) where T : Component
+        {
+            var rt = (RectTransform)c.transform;
+            rt.anchorMin = new Vector2(x0, 0f);
+            rt.anchorMax = new Vector2(x1, 0f);
+            rt.offsetMin = new Vector2(left, y);
+            rt.offsetMax = new Vector2(-right, y + h);
             return c;
         }
 
@@ -105,7 +167,7 @@ namespace SniperDuel.UI
             return c;
         }
 
-        // ---------------------------------------------------------------- elements
+        // ---------------------------------------------------------------- shapes
 
         public static Image Image(string name, Transform parent, Color color, bool raycast = false)
         {
@@ -115,12 +177,34 @@ namespace SniperDuel.UI
             return img;
         }
 
-        public static Image Panel(string name, Transform parent, Color color, bool slant = false, bool raycast = false)
+        static Image Sliced(string name, Transform parent, string sprite, Color color, bool raycast)
         {
             var img = Image(name, parent, color, raycast);
-            img.sprite = Sprite(slant ? "panel_slant" : "panel_round");
+            img.sprite = Sprite(sprite);
             img.type = UnityEngine.UI.Image.Type.Sliced;
-            img.pixelsPerUnitMultiplier = 1.3f;
+            return img;
+        }
+
+        /// <summary>Plain rounded area without an outline.</summary>
+        public static Image Panel(string name, Transform parent, Color color, bool raycast = false) => Sliced(name, parent, "panel_round", color, raycast);
+        /// <summary>Outlined surface that holds content.</summary>
+        public static Image Card(string name, Transform parent, Color color, bool raycast = false) => Sliced(name, parent, "card", color, raycast);
+        public static Image Ribbon(string name, Transform parent, Color color) => Sliced(name, parent, "ribbon", color, false);
+
+        /// <summary>Bar with round ends at any height.</summary>
+        public static Image Pill(string name, Transform parent, Color color, bool shine = false, bool raycast = false)
+        {
+            var img = Sliced(name, parent, shine ? "pill_shine" : "pill", color, raycast);
+            img.gameObject.AddComponent<PillFit>();
+            return img;
+        }
+
+        /// <summary>Area with rounded corners that cuts off its children.</summary>
+        public static Image Window(string name, Transform parent, Color color, float corner = 1f)
+        {
+            var img = Panel(name, parent, color);
+            img.pixelsPerUnitMultiplier = corner;
+            img.gameObject.AddComponent<Mask>();
             return img;
         }
 
@@ -133,68 +217,152 @@ namespace SniperDuel.UI
             return img;
         }
 
+        public static string Money(bool gems) => gems ? "color_gem" : "color_coin";
+
+        /// <summary>Top-to-bottom gradient on any image; the image's own colour is multiplied in.</summary>
+        public static Image Gradient(Image img, Color top, Color bottom)
+        {
+            if (!img.TryGetComponent<VerticalGradient>(out var g)) g = img.gameObject.AddComponent<VerticalGradient>();
+            g.Set(top, bottom);
+            img.color = Color.white;
+            return img;
+        }
+
+        /// <summary>Background of pages that hide the 3D scene.</summary>
+        public static Image Backdrop(Transform parent, Color top, Color bottom)
+        {
+            var back = Gradient(Image("Backdrop", parent, Color.white, true), top, bottom);
+            var lines = Image("Stripes", back.transform, new Color(1f, 1f, 1f, 0.025f));
+            lines.sprite = Sprite("stripes");
+            lines.type = UnityEngine.UI.Image.Type.Tiled;
+            lines.pixelsPerUnitMultiplier = 0.5f;
+            return back;
+        }
+
+        // ---------------------------------------------------------------- type
+
+        /// <summary>Display text: heavy, slanted, outlined. For titles, labels on buttons and numbers.</summary>
         public static Text Text(string name, Transform parent, string text, int size, TextAnchor anchor = TextAnchor.MiddleCenter, Color? color = null)
         {
-            var t = Stretch(name, parent).gameObject.AddComponent<Text>();
-            t.font = Font;
-            t.text = text;
-            t.fontSize = size;
-            t.alignment = anchor;
-            t.color = color ?? Color.white;
-            t.raycastTarget = false;
-            t.horizontalOverflow = HorizontalWrapMode.Wrap;
-            t.verticalOverflow = VerticalWrapMode.Overflow;
-            var shadow = t.gameObject.AddComponent<Shadow>();
-            shadow.effectColor = new Color(0f, 0f, 0f, 0.55f);
-            shadow.effectDistance = new Vector2(2f, -3f);
+            var t = MakeText(name, parent, text, size, anchor, color ?? Color.white, Display);
+            t.gameObject.AddComponent<InkOutline>().Width = Mathf.Clamp(size * 0.065f, 2f, 7f);
             return t;
         }
 
-        public static Button Button(string name, Transform parent, string label, Color color, Action onClick, int fontSize = 44, string icon = null, bool slant = true, string sound = "ui_click")
+        /// <summary>Reading text: sentences, captions, small labels.</summary>
+        public static Text Note(string name, Transform parent, string text, int size, TextAnchor anchor = TextAnchor.MiddleLeft, Color? color = null) =>
+            MakeText(name, parent, text, size, anchor, color ?? Muted, Body);
+
+        static Text MakeText(string name, Transform parent, string text, int size, TextAnchor anchor, Color color, Font font)
         {
-            var img = Panel(name, parent, color, slant, true);
+            var t = Stretch(name, parent).gameObject.AddComponent<Text>();
+            t.font = font;
+            t.text = text;
+            t.fontSize = size;
+            t.alignment = anchor;
+            t.color = color;
+            t.raycastTarget = false;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            return t;
+        }
+
+        /// <summary>One line that shrinks when it would run out of its box.</summary>
+        public static Text Fit(this Text t, int min = 18)
+        {
+            t.resizeTextForBestFit = true;
+            t.resizeTextMaxSize = t.fontSize;
+            t.resizeTextMinSize = Mathf.Min(min, t.fontSize);
+            t.verticalOverflow = VerticalWrapMode.Truncate;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            return t;
+        }
+
+        // ---------------------------------------------------------------- controls
+
+        public static Button Button(string name, Transform parent, string label, Color color, Action onClick, int fontSize = 44, string icon = null, string sound = "ui_click")
+        {
+            var b = Pressable(Sliced(name, parent, "btn", color, true), color, onClick, sound);
+            float s = fontSize * 1.45f;
+            if (icon != null)
+            {
+                var i = Icon(icon, b.transform, Color.white);
+                if (string.IsNullOrEmpty(label)) i.Inset(16f, 24f, 16f, 14f);
+                else i.Box(0f, 0.5f, s * 0.5f + 26f, 5f, s, s);
+            }
+            var t = Text("Label", b.transform, label, fontSize).Fit();
+            bool both = icon != null && !string.IsNullOrEmpty(label);
+            t.Inset(both ? s + 34f : 20f, 18f, 20f, 8f);
+            return b;
+        }
+
+        public static Button RoundButton(string name, Transform parent, Color color, string icon, Action onClick, string sound = "ui_click")
+        {
+            var img = Image(name, parent, color, true);
+            img.sprite = Sprite("btn_round");
+            var b = Pressable(img, color, onClick, sound);
+            Icon(icon, b.transform, Color.white).At(0.22f, 0.27f, 0.78f, 0.83f);
+            return b;
+        }
+
+        /// <summary>Card that works as a button. Its colour is set by whoever owns it.</summary>
+        public static Button CardButton(string name, Transform parent, Color color, Action onClick, string sound = "ui_click") =>
+            Pressable(Card(name, parent, color, true), color, onClick, sound);
+
+        static Button Pressable(Image img, Color color, Action onClick, string sound)
+        {
             var b = img.gameObject.AddComponent<GameButton>();
             b.BaseColor = color;
             var colors = b.colors;
             colors.highlightedColor = Color.white;
             colors.selectedColor = Color.white;
-            colors.pressedColor = new Color(0.78f, 0.78f, 0.78f);
+            colors.pressedColor = new Color(0.82f, 0.82f, 0.82f);
             colors.disabledColor = Color.white; // GameButton turns grey instead of dimming its own colour
             colors.fadeDuration = 0.05f;
             b.colors = colors;
             b.navigation = new Navigation { mode = Navigation.Mode.None };
             b.onClick.AddListener(() => { if (sound != null) Sfx.Ui(sound); onClick?.Invoke(); });
             img.gameObject.AddComponent<PressScale>();
-            if (icon != null)
-            {
-                var i = Icon(icon, img.transform, Color.white);
-                if (string.IsNullOrEmpty(label)) i.At(0.2f, 0.2f, 0.8f, 0.8f);
-                else i.Box(0f, 0.5f, fontSize * 1.35f, 0f, fontSize * 1.25f, fontSize * 1.25f);
-            }
-            var t = Text("Label", img.transform, label, fontSize);
-            if (icon != null && !string.IsNullOrEmpty(label)) t.rectTransform.offsetMin = new Vector2(fontSize * 1.7f, 0f);
             return b;
         }
 
         public static void SetColor(Button b, Color color)
         {
             if (b is GameButton g) g.BaseColor = color;
-            b.image.color = color;
+            b.image.color = b.interactable || !(b is GameButton) ? color : GameButton.Off;
+            // Muted captions vanish on yellow.
+            Color from = color == Accent ? Muted : OnAccent, to = color == Accent ? OnAccent : Muted;
+            foreach (var t in b.GetComponentsInChildren<Text>(true)) if (t.color == from) t.color = to;
         }
 
-        public static void SetLabel(Button b, string label) => b.GetComponentInChildren<Text>().text = label;
+        public static void SetLabel(Button b, string label) => b.transform.Find("Label").GetComponent<Text>().text = label;
 
-        public static InputField InputField(string name, Transform parent, string value, string placeholder)
+        /// <summary>Small price or reward: icon and number.</summary>
+        public static Text Amount(Transform parent, string icon, string text, int size, out Image image)
         {
-            var bg = Panel(name, parent, new Color(1f, 1f, 1f, 0.94f), false, true);
+            var row = Stretch("Amount", parent);
+            var layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            layout.childAlignment = TextAnchor.MiddleCenter;
+            layout.spacing = size * 0.18f;
+            layout.childForceExpandWidth = layout.childForceExpandHeight = false;
+            layout.childControlHeight = layout.childControlWidth = true;
+            image = Icon(icon, row, Color.white);
+            var e = image.gameObject.AddComponent<LayoutElement>();
+            e.preferredWidth = e.preferredHeight = size * 1.25f;
+            return Text("Value", row, text, size);
+        }
+
+        /// <summary>Row of choices of which one is active.</summary>
+        public static Tabs Tabs(Transform parent, string[] labels, Action<int> pick, int fontSize = 32) => UI.Tabs.Create(parent, labels, pick, fontSize);
+
+        public static InputField InputField(string name, Transform parent, string value, string placeholder, int size = 42)
+        {
+            var bg = Card(name, parent, Color.white, true);
             var field = bg.gameObject.AddComponent<InputField>();
-            var text = Text("Text", bg.transform, value, 38, TextAnchor.MiddleLeft, new Color(0.06f, 0.1f, 0.18f));
+            var text = Note("Text", bg.transform, value, size, TextAnchor.MiddleLeft, Ink).Inset(30f, 10f, 30f, 6f);
             text.supportRichText = false;
-            text.rectTransform.offsetMin = new Vector2(28, 0);
-            UnityEngine.Object.Destroy(text.GetComponent<Shadow>());
-            var ph = Text("Placeholder", bg.transform, placeholder, 38, TextAnchor.MiddleLeft, new Color(0f, 0f, 0f, 0.35f));
-            ph.rectTransform.offsetMin = new Vector2(28, 0);
-            UnityEngine.Object.Destroy(ph.GetComponent<Shadow>());
+            text.verticalOverflow = VerticalWrapMode.Truncate;
+            var ph = Note("Placeholder", bg.transform, placeholder, size, TextAnchor.MiddleLeft, new Color(0f, 0f, 0f, 0.35f)).Inset(30f, 10f, 30f, 6f);
             field.textComponent = text;
             field.placeholder = ph;
             field.text = value;
@@ -204,14 +372,18 @@ namespace SniperDuel.UI
         public static Slider Slider(string name, Transform parent, float value, Action<float> changed)
         {
             var root = Stretch(name, parent);
-            var track = Panel("Track", root, new Color(0f, 0f, 0f, 0.45f), false, true).At(0f, 0.36f, 1f, 0.64f);
-            var fillArea = Stretch("FillArea", root).At(0f, 0.36f, 1f, 0.64f);
-            var fill = Panel("Fill", fillArea, Accent);
+            Pill("Track", root, Ink, false, true).At(0f, 0.5f, 1f, 0.5f).rectTransform.sizeDelta = new Vector2(0f, 36f);
+            var fillArea = Stretch("FillArea", root).At(0f, 0.5f, 1f, 0.5f);
+            fillArea.offsetMin = new Vector2(6f, -12f);
+            fillArea.offsetMax = new Vector2(-6f, 12f);
+            var fill = Pill("Fill", fillArea, Sky, true);
             var handleArea = Stretch("HandleArea", root);
-            handleArea.offsetMin = new Vector2(28f, 0f);
-            handleArea.offsetMax = new Vector2(-28f, 0f);
-            var handle = Panel("Handle", handleArea, Color.white, false, true);
-            handle.rectTransform.sizeDelta = new Vector2(56f, 0f);
+            handleArea.offsetMin = new Vector2(34f, 0f);
+            handleArea.offsetMax = new Vector2(-34f, 0f);
+            var handle = Image("Handle", handleArea, Color.white, true);
+            handle.sprite = Sprite("btn_round");
+            handle.preserveAspect = true;
+            handle.rectTransform.sizeDelta = new Vector2(78f, 0f);
             var s = root.gameObject.AddComponent<Slider>();
             s.fillRect = fill.rectTransform;
             s.handleRect = handle.rectTransform;
@@ -222,27 +394,30 @@ namespace SniperDuel.UI
             return s;
         }
 
-        /// <summary>Horizontal meter; set with <see cref="SetFill"/>.</summary>
+        /// <summary>Horizontal meter; place <c>transform.parent</c>, set with <see cref="SetFill"/>.</summary>
         public static Image Meter(string name, Transform parent, Color color)
         {
-            var bg = Panel(name, parent, new Color(0f, 0f, 0f, 0.5f));
-            bg.pixelsPerUnitMultiplier = 3f;
-            var fill = Panel("Fill", bg.transform, color);
-            fill.pixelsPerUnitMultiplier = 3f;
-            return fill;
+            var bg = Pill(name, parent, Ink);
+            return Pill("Fill", bg.transform, color, true);
         }
+
+        public static RectTransform Track(Image fill) => (RectTransform)fill.transform.parent;
 
         public static void SetFill(Image fill, float t)
         {
             t = Mathf.Clamp01(t);
             fill.enabled = t > 0.001f;
-            fill.rectTransform.anchorMax = new Vector2(Mathf.Max(t, 0.05f), 1f);
-            fill.rectTransform.offsetMin = Vector2.one * 3f;
-            fill.rectTransform.offsetMax = Vector2.one * -3f;
+            var rt = fill.rectTransform;
+            var track = Track(fill).rect;
+            float least = track.width > 1f ? Mathf.Clamp01(track.height / track.width) : 0.08f; // round ends need some length
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = new Vector2(Mathf.Max(t, least), 1f);
+            rt.offsetMin = Vector2.one * 5f;
+            rt.offsetMax = Vector2.one * -5f;
         }
 
         /// <summary>Vertical scroll area. Returns the content; children stack from the top with a fixed cell size.</summary>
-        public static RectTransform ScrollGrid(string name, Transform parent, int columns, Vector2 cell, float gap)
+        public static RectTransform ScrollGrid(string name, Transform parent, int columns, Vector2 cell, float gap = Gap, float top = 10f, float bottom = 40f)
         {
             var view = Image(name, parent, new Color(0f, 0f, 0f, 0.004f), true);
             view.gameObject.AddComponent<RectMask2D>();
@@ -252,7 +427,7 @@ namespace SniperDuel.UI
             var grid = content.gameObject.AddComponent<GridLayoutGroup>();
             grid.cellSize = cell;
             grid.spacing = Vector2.one * gap;
-            grid.padding = new RectOffset(0, 0, 8, 40);
+            grid.padding = new RectOffset(0, 0, (int)top, (int)bottom);
             grid.childAlignment = TextAnchor.UpperCenter;
             grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             grid.constraintCount = columns;
@@ -263,6 +438,15 @@ namespace SniperDuel.UI
             scroll.horizontal = false;
             scroll.scrollSensitivity = 40f;
             return content;
+        }
+
+        /// <summary>Red dot that says "something to collect".</summary>
+        public static GameObject Badge(Transform parent, string text = "!")
+        {
+            var b = Image("Badge", parent, Danger).Box(1f, 1f, -14f, -14f, 54f, 54f);
+            b.sprite = Sprite("btn_round");
+            Text("N", b.transform, text, 28).Inset(0f, 4f, 2f, 0f);
+            return b.gameObject;
         }
 
         public static void Clear(Transform t)
@@ -294,9 +478,57 @@ namespace SniperDuel.UI
         }
     }
 
+    /// <summary>Segmented choice: one well, equal cells, the active one raised.</summary>
+    public sealed class Tabs : MonoBehaviour
+    {
+        readonly List<Image> cells = new List<Image>();
+        readonly List<Text> labels = new List<Text>();
+        Action<int> pick;
+        public int Current { get; private set; }
+        public int Count => cells.Count;
+
+        internal static Tabs Create(Transform parent, string[] names, Action<int> pick, int size)
+        {
+            var well = UIFactory.Panel("Tabs", parent, UIFactory.Ink);
+            var tabs = well.gameObject.AddComponent<Tabs>();
+            tabs.pick = pick;
+            for (int i = 0; i < names.Length; i++)
+            {
+                int n = i;
+                var cell = UIFactory.Card(names[i], well.transform, UIFactory.Sky, true);
+                cell.At(i / (float)names.Length, 0f, (i + 1) / (float)names.Length, 1f);
+                var b = cell.gameObject.AddComponent<Button>();
+                b.transition = Selectable.Transition.None;
+                b.onClick.AddListener(() => { Sfx.Ui("ui_click"); tabs.Select(n); });
+                tabs.cells.Add(cell);
+                tabs.labels.Add(UIFactory.Text("Label", cell.transform, names[i], size).Fit().Inset(12f, 12f, 12f, 6f));
+            }
+            tabs.Paint();
+            return tabs;
+        }
+
+        public void Select(int i, bool notify = true)
+        {
+            Current = i;
+            Paint();
+            if (notify) pick?.Invoke(i);
+        }
+
+        void Paint()
+        {
+            for (int i = 0; i < cells.Count; i++)
+            {
+                cells[i].color = i == Current ? UIFactory.Sky : Color.clear;
+                labels[i].color = i == Current ? Color.white : UIFactory.Muted;
+            }
+        }
+    }
+
     public sealed class SafeAreaFitter : MonoBehaviour
     {
         Rect applied;
+
+        void OnEnable() => Update();
 
         void Update()
         {
@@ -313,7 +545,7 @@ namespace SniperDuel.UI
     /// <summary>Button that goes slate grey when it can't be used, whatever its normal colour is.</summary>
     public sealed class GameButton : Button
     {
-        static readonly Color Off = new Color(0.27f, 0.32f, 0.41f, 0.9f);
+        public static readonly Color Off = UIFactory.Hex("5C6B86");
         public Color BaseColor = Color.white;
 
         protected override void DoStateTransition(SelectionState state, bool instant)
@@ -327,10 +559,126 @@ namespace SniperDuel.UI
     public sealed class PressScale : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
     {
         float wanted = 1f;
-        public void OnPointerDown(PointerEventData e) => wanted = 0.94f;
+        public void OnPointerDown(PointerEventData e) => wanted = 0.93f;
         public void OnPointerUp(PointerEventData e) => wanted = 1f;
         void OnDisable() { wanted = 1f; transform.localScale = Vector3.one; }
-        void Update() => transform.localScale = Vector3.one * Mathf.MoveTowards(transform.localScale.x, wanted, Time.unscaledDeltaTime * 1.2f);
+        void Update()
+        {
+            if (transform.localScale.x != wanted) transform.localScale = Vector3.one * Mathf.MoveTowards(transform.localScale.x, wanted, Time.unscaledDeltaTime * 1.4f);
+        }
+    }
+
+    /// <summary>Slides and fades content in whenever it is shown.</summary>
+    public sealed class Reveal : MonoBehaviour
+    {
+        public float Delay, Rise = 46f;
+        CanvasGroup group;
+        Vector2 home;
+        float time;
+        bool ready;
+
+        public static T On<T>(T c, float delay = 0f, float rise = 46f) where T : Component
+        {
+            var r = c.gameObject.AddComponent<Reveal>();
+            r.Delay = delay;
+            r.Rise = rise;
+            return c;
+        }
+
+        void OnEnable() { time = 0f; if (ready) Apply(0f); }
+
+        void Start()
+        {
+            group = gameObject.AddComponent<CanvasGroup>();
+            home = ((RectTransform)transform).anchoredPosition;
+            ready = true;
+            Apply(0f);
+        }
+
+        void OnDisable() { if (ready) Apply(1f); }
+
+        void Update()
+        {
+            if (time > Delay + 0.3f) return;
+            time += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            Apply(1f - Mathf.Pow(1f - Mathf.Clamp01((time - Delay) / 0.26f), 3f));
+        }
+
+        void Apply(float t)
+        {
+            group.alpha = t;
+            ((RectTransform)transform).anchoredPosition = home - new Vector2(0f, Rise * (1f - t));
+        }
+    }
+
+    /// <summary>Keeps the round ends of a bar exactly half as big as its height.</summary>
+    [RequireComponent(typeof(Image))]
+    public sealed class PillFit : UIBehaviour
+    {
+        protected override void OnEnable() { base.OnEnable(); Fit(); }
+        protected override void OnRectTransformDimensionsChange() => Fit();
+        void Fit()
+        {
+            float h = ((RectTransform)transform).rect.height;
+            if (h > 0.5f && TryGetComponent<Image>(out var img)) img.pixelsPerUnitMultiplier = 64f / h;
+        }
+    }
+
+    public sealed class VerticalGradient : BaseMeshEffect
+    {
+        Color top = Color.white, bottom = Color.white;
+
+        public void Set(Color t, Color b)
+        {
+            top = t;
+            bottom = b;
+            if (graphic != null) graphic.SetVerticesDirty();
+        }
+
+        public override void ModifyMesh(VertexHelper vh)
+        {
+            if (!IsActive()) return;
+            var r = ((RectTransform)transform).rect;
+            var v = new UIVertex();
+            for (int i = 0; i < vh.currentVertCount; i++)
+            {
+                vh.PopulateUIVertex(ref v, i);
+                v.color = (Color)v.color * Color.Lerp(bottom, top, Mathf.InverseLerp(r.yMin, r.yMax, v.position.y));
+                vh.SetUIVertex(v, i);
+            }
+        }
+    }
+
+    /// <summary>Dark outline with a little extra weight below, drawn as copies of the letters.</summary>
+    public sealed class InkOutline : BaseMeshEffect
+    {
+        public float Width = 3f;
+        static readonly List<UIVertex> source = new List<UIVertex>(), result = new List<UIVertex>();
+
+        public override void ModifyMesh(VertexHelper vh)
+        {
+            if (!IsActive()) return;
+            source.Clear();
+            result.Clear();
+            vh.GetUIVertexStream(source);
+            for (int k = 0; k < 9; k++)
+            {
+                float a = k * Mathf.PI / 4f;
+                var off = k == 8 ? new Vector3(0f, -Width * 1.9f) : new Vector3(Mathf.Cos(a) * Width, Mathf.Sin(a) * Width - Width * 0.25f);
+                for (int i = 0; i < source.Count; i++)
+                {
+                    var v = source[i];
+                    var ink = (Color32)UIFactory.Ink;
+                    ink.a = v.color.a;
+                    v.color = ink;
+                    v.position += off;
+                    result.Add(v);
+                }
+            }
+            result.AddRange(source);
+            vh.Clear();
+            vh.AddUIVertexTriangleStream(result);
+        }
     }
 
     /// <summary>Full-screen transparent drag surface. Gameplay reads and consumes the accumulated delta.</summary>

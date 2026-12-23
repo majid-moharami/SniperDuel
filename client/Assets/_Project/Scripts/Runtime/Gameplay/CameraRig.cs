@@ -16,7 +16,11 @@ namespace SniperDuel.Gameplay
 
         Vector3 desiredPos;
         Quaternion desiredRot;
-        float snapTimer;
+        // Moving into the scope takes a moment; after that the camera IS the aim, so the crosshair never lies.
+        const float ScopeIn = 0.22f;
+        float scopeTime = ScopeIn;
+        Vector3 fromPos;
+        Quaternion fromRot;
 
         public static CameraRig Create()
         {
@@ -44,8 +48,9 @@ namespace SniperDuel.Gameplay
             Vector3 f = self.Facing;
             Vector3 basePos = self.transform.position;
             // Portrait screens are narrow: keep the character near the centre line, slightly below middle.
-            desiredPos = new Vector3(basePos.x * 0.9f, 3.0f, basePos.z) - f * 4.8f;
-            Vector3 look = new Vector3(basePos.x * 0.75f, 0.9f, basePos.z) + f * 7f;
+            float low = Mathf.InverseLerp(1.8f, 0.6f, self.CurrentHeight);
+            desiredPos = new Vector3(basePos.x * 0.9f, 3.0f - 0.5f * low, basePos.z) - f * 4.8f;
+            Vector3 look = new Vector3(basePos.x * 0.75f, 0.9f - 0.35f * low, basePos.z) + f * 7f;
             desiredRot = Quaternion.LookRotation(look - desiredPos);
             TargetFov = 58f;
         }
@@ -54,19 +59,24 @@ namespace SniperDuel.Gameplay
         {
             CurrentView = View.Overview;
             Vector3 f = self.Facing;
-            desiredPos = new Vector3(self.transform.position.x * 0.3f, 2.2f, self.Side == 0 ? -firingZ - 1.5f : firingZ + 1.5f);
-            Vector3 look = new Vector3(0f, 1.0f, self.Side == 0 ? 14f : -14f);
+            desiredPos = new Vector3(self.transform.position.x * 0.3f, 3.4f, self.Side == 0 ? -firingZ - 1.5f : firingZ + 1.5f);
+            Vector3 look = new Vector3(0f, 2.0f, self.Side == 0 ? 14f : -14f);
             desiredRot = Quaternion.LookRotation(look - desiredPos);
             TargetFov = 45f;
         }
 
         public void FrameScope(Vector3 eye, Quaternion aim, float fov)
         {
-            CurrentView = View.Scope;
+            if (CurrentView != View.Scope)
+            {
+                CurrentView = View.Scope;
+                scopeTime = 0f;
+                fromPos = transform.position;
+                fromRot = transform.rotation;
+            }
             desiredPos = eye;
             desiredRot = aim;
             TargetFov = fov;
-            snapTimer = 0.05f; // scope follows aim exactly
         }
 
         /// <summary>Menu and cutscene framing.</summary>
@@ -82,11 +92,11 @@ namespace SniperDuel.Gameplay
         {
             float dt = Time.deltaTime;
             CameraShake.Decay(dt);
-            if (CurrentView == View.Scope || snapTimer > 0f)
+            if (CurrentView == View.Scope)
             {
-                snapTimer -= dt;
-                float t = CurrentView == View.Scope ? 1f - Mathf.Exp(-25f * dt) : 1f;
-                transform.SetPositionAndRotation(Vector3.Lerp(transform.position, desiredPos, t), Quaternion.Slerp(transform.rotation, desiredRot, t));
+                scopeTime += dt;
+                float t = Mathf.SmoothStep(0f, 1f, scopeTime / ScopeIn);
+                transform.SetPositionAndRotation(Vector3.Lerp(fromPos, desiredPos, t), Quaternion.Slerp(fromRot, desiredRot, t));
             }
             else
             {
@@ -98,7 +108,7 @@ namespace SniperDuel.Gameplay
             float trauma = CameraShake.Trauma;
             if (trauma > 0f)
             {
-                float s = trauma * trauma;
+                float s = trauma * trauma * (CurrentView == View.Scope ? Camera.fieldOfView / 90f : 1f); // same on screen at any zoom
                 transform.position += Random.insideUnitSphere * 0.15f * s;
                 transform.rotation *= Quaternion.Euler(Random.Range(-2f, 2f) * s, Random.Range(-2f, 2f) * s, 0f);
             }
@@ -106,6 +116,7 @@ namespace SniperDuel.Gameplay
 
         public void SnapNow()
         {
+            scopeTime = ScopeIn;
             transform.SetPositionAndRotation(desiredPos, desiredRot);
             Camera.fieldOfView = TargetFov;
         }

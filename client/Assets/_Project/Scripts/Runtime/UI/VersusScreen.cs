@@ -1,7 +1,9 @@
 using SniperDuel.App;
+using SniperDuel.Arena;
 using SniperDuel.Content;
 using SniperDuel.Meta;
 using SniperDuel.Protocol;
+using SniperDuel.Rules;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -10,13 +12,14 @@ namespace SniperDuel.UI
     /// <summary>Short "you versus them" card while the round is being prepared.</summary>
     public sealed class VersusScreen : MonoBehaviour
     {
-        const float Seconds = 2.4f;
+        const float Seconds = 2.6f;
 
-        sealed class Half { public RectTransform Root; public Image Face; public Text Name, Info; }
+        sealed class Half { public RectTransform Root; public Image Face, Back; public AvatarView Avatar; public Text Name, Info, Trophies; }
 
         Half mine, enemy;
         CanvasGroup group;
-        RectTransform vs;
+        RectTransform vs, rays;
+        Text map;
         float time;
 
         public static VersusScreen Create(Transform parent)
@@ -24,35 +27,54 @@ namespace SniperDuel.UI
             var canvas = UIFactory.Canvas("Versus", 25, parent);
             var s = canvas.gameObject.AddComponent<VersusScreen>();
             s.group = canvas.gameObject.AddComponent<CanvasGroup>();
-            UIFactory.Image("Back", canvas.transform, new Color(0.03f, 0.05f, 0.1f, 0.8f), true);
-            s.enemy = MakeHalf(canvas.transform, new Color(0.5f, 0.14f, 0.12f, 0.96f), 0.52f, 0.84f, false);
-            s.mine = MakeHalf(canvas.transform, new Color(0.1f, 0.24f, 0.45f, 0.96f), 0.16f, 0.48f, true);
-            var v = UIFactory.Text("VS", canvas.transform, "VS", 150, TextAnchor.MiddleCenter, UIFactory.Accent).At(0f, 0.44f, 1f, 0.56f);
-            s.vs = v.rectTransform;
+            UIFactory.Image("Back", canvas.transform, UIFactory.Ink, true);
+            s.enemy = MakeHalf(canvas.transform, false);
+            s.mine = MakeHalf(canvas.transform, true);
+            var line = UIFactory.Image("Line", canvas.transform, UIFactory.Ink).At(0f, 0.5f, 1f, 0.5f);
+            line.rectTransform.sizeDelta = new Vector2(400f, 22f);
+            line.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 6f);
+            var burst = UIFactory.Image("Rays", canvas.transform, UIFactory.Alpha(UIFactory.Accent, 0.55f)).Box(0.5f, 0.5f, 0f, 0f, 760f, 760f);
+            burst.sprite = UIFactory.Sprite("rays");
+            s.rays = burst.rectTransform;
+            s.vs = UIFactory.Text("VS", canvas.transform, "VS", 210, TextAnchor.MiddleCenter, UIFactory.Accent).Box(0.5f, 0.5f, 0f, 0f, 600f, 260f).rectTransform;
+            var place = UIFactory.Pill("Map", canvas.transform, UIFactory.Alpha(UIFactory.Ink, 0.85f)).Box(0.5f, 0f, 0f, 130f, 560f, 78f);
+            s.map = UIFactory.Text("Text", place.transform, "", 36).Fit().Inset(40f, 0f, 40f, 0f);
             canvas.gameObject.SetActive(false);
             return s;
         }
 
-        static Half MakeHalf(Transform root, Color color, float y0, float y1, bool faceLeft)
+        static Half MakeHalf(Transform root, bool me)
         {
-            var h = new Half();
-            var p = UIFactory.Panel(faceLeft ? "Mine" : "Enemy", root, color, true).At(-0.05f, y0, 1.05f, y1);
-            h.Root = p.rectTransform;
-            h.Face = UIFactory.Image("Face", p.transform, Color.white).At(faceLeft ? 0.07f : 0.53f, 0f, faceLeft ? 0.47f : 0.93f, 1f);
+            var h = new Half { Root = UIFactory.Stretch(me ? "Mine" : "Enemy", root).At(0f, me ? 0f : 0.5f, 1f, me ? 0.5f : 1f) };
+            h.Back = UIFactory.Image("Back", h.Root, Color.white).Inset(-60f, me ? -60f : -60f, -60f, me ? -60f : -60f);
+            var stripes = UIFactory.Image("Stripes", h.Back.transform, new Color(1f, 1f, 1f, 0.05f));
+            stripes.sprite = UIFactory.Sprite("stripes");
+            stripes.type = Image.Type.Tiled;
+            stripes.pixelsPerUnitMultiplier = 0.5f;
+            h.Face = UIFactory.Image("Face", h.Root, Color.white).At(me ? 0f : 0.42f, me ? 0f : 0.02f, me ? 0.58f : 1f, me ? 0.92f : 0.92f);
             h.Face.preserveAspect = true;
-            float x0 = faceLeft ? 0.51f : 0.1f, x1 = faceLeft ? 0.93f : 0.51f;
-            h.Name = UIFactory.Text("Name", p.transform, "", 64, faceLeft ? TextAnchor.LowerLeft : TextAnchor.LowerRight).At(x0, 0.45f, x1, 0.8f);
-            h.Name.resizeTextForBestFit = true;
-            h.Name.resizeTextMaxSize = 64;
-            h.Name.resizeTextMinSize = 30;
-            h.Info = UIFactory.Text("Info", p.transform, "", 36, faceLeft ? TextAnchor.UpperLeft : TextAnchor.UpperRight, UIFactory.Gold).At(x0, 0.2f, x1, 0.43f);
+            var info = UIFactory.Stretch("Info", h.Root).At(me ? 0.5f : 0.04f, 0.5f, me ? 0.96f : 0.5f, 0.5f);
+            info.sizeDelta = new Vector2(0f, 330f);
+            info.anchoredPosition = new Vector2(0f, me ? -60f : 60f);
+            h.Avatar = AvatarView.Create("Avatar", info).Box(me ? 0f : 1f, 1f, me ? 75f : -75f, -75f, 150f, 150f);
+            var side = me ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
+            h.Name = UIFactory.Text("Name", info, "", 68, side).Fit(28).Top(158f, 84f);
+            h.Info = UIFactory.Note("Info", info, "", 32, side, Color.white).Fit().Top(244f, 42f);
+            var cup = UIFactory.Icon("color_trophy", info, Color.white).Box(me ? 0f : 1f, 1f, me ? 196f : -196f, -76f, 64f, 64f);
+            h.Trophies = UIFactory.Text("Trophies", info, "", 46, side).Top(44f, 64f, me ? 238f : 0f, me ? 0f : 238f);
             return h;
         }
 
-        public void Show(PlayerState me, PlayerState other)
+        public void Show(PlayerState me, PlayerState other, ProfileData own, string arenaId)
         {
+            var b = ProfileItems.Banner(own.BannerId);
+            UIFactory.Gradient(mine.Back, UIFactory.Hex(b.Top), UIFactory.Hex(b.Bottom));
+            UIFactory.Gradient(enemy.Back, UIFactory.Hex("E8483F"), UIFactory.Hex("8E1F3A"));
             Fill(mine, me);
             Fill(enemy, other);
+            mine.Avatar.Set(me, own);
+            enemy.Avatar.Set(other, null);
+            map.text = ArenaLayouts.Info(arenaId).Name.ToUpperInvariant();
             time = 0f;
             gameObject.SetActive(true);
             Sfx.Ui("match_found");
@@ -65,7 +87,8 @@ namespace SniperDuel.UI
             h.Face.sprite = HeroLibrary.Portrait(hero.Id);
             h.Face.enabled = h.Face.sprite != null;
             h.Name.text = p.DisplayName ?? "Sniper";
-            h.Info.text = $"{hero.Name.ToUpperInvariant()}\n{Leagues.For(p.Trophies).Name.ToUpperInvariant()}  {p.Trophies}";
+            h.Trophies.text = p.Trophies.ToString();
+            h.Info.text = $"{hero.Name} with the {WeaponCatalog.Get(p.WeaponId).DisplayName}";
         }
 
         public void Hide() => gameObject.SetActive(false);
@@ -76,7 +99,10 @@ namespace SniperDuel.UI
             float slide = 1f - Mathf.Pow(1f - Mathf.Clamp01(time / 0.35f), 3f);
             mine.Root.anchoredPosition = new Vector2((slide - 1f) * 1300f, 0f);
             enemy.Root.anchoredPosition = new Vector2((1f - slide) * 1300f, 0f);
-            vs.localScale = Vector3.one * Mathf.Lerp(2.2f, 1f, Mathf.Clamp01((time - 0.25f) / 0.2f));
+            float pop = Mathf.Clamp01((time - 0.3f) / 0.2f);
+            vs.localScale = Vector3.one * (pop <= 0f ? 0f : Mathf.Lerp(2.4f, 1f, pop));
+            rays.localScale = Vector3.one * Mathf.Clamp01((time - 0.45f) / 0.2f);
+            rays.Rotate(0f, 0f, Time.unscaledDeltaTime * 20f);
             group.alpha = Mathf.Clamp01((Seconds - time) / 0.3f);
             if (time >= Seconds) Hide();
         }

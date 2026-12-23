@@ -1,111 +1,175 @@
 using System.Collections.Generic;
 using SniperDuel.Content;
+using SniperDuel.Gameplay;
 using SniperDuel.Meta;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace SniperDuel.UI
 {
+    /// <summary>Choose a hero and what they wear. Whatever is tapped is shown on the hero before it is bought.</summary>
     public sealed class HeroesPage : MenuPage
     {
-        sealed class Card { public Image Frame, Lock, Tick, Price; public Text Cost; }
+        sealed class Card { public Button Button; public Image Dim, Lock, Tick, Price; public Color Color; }
 
-        readonly Dictionary<string, Card> cards = new Dictionary<string, Card>();
-        string selected;
+        readonly Dictionary<string, Card> heroes = new Dictionary<string, Card>(), outfits = new Dictionary<string, Card>();
+        string hero, outfit;
         Text heroName, look, tier;
+        Image tierChip;
         Button action;
-        Image actionIcon;
+        Tabs tabs;
+        GameObject heroGrid, outfitGrid;
 
         public override LobbyStage.Shot StageShot => LobbyStage.Shot.Heroes;
-
-        public static Color TierColor(HeroTier t) => t switch
-        {
-            HeroTier.Common => new Color(0.45f, 0.62f, 0.8f),
-            HeroTier.Rare => new Color(0.2f, 0.6f, 1f),
-            HeroTier.Epic => new Color(0.7f, 0.35f, 1f),
-            HeroTier.Legendary => new Color(1f, 0.7f, 0.15f),
-            _ => new Color(0.4f, 0.7f, 0.5f),
-        };
+        public override string Title => "HEROES";
 
         protected override void Build()
         {
-            Title("HEROES");
-            var info = UIFactory.Panel("Info", Root, UIFactory.Navy, true).At(0.03f, 0.435f, 0.62f, 0.53f);
-            heroName = UIFactory.Text("Name", info.transform, "", 56, TextAnchor.MiddleLeft).At(0.09f, 0.45f, 0.65f, 1f);
-            tier = UIFactory.Text("Tier", info.transform, "", 28, TextAnchor.MiddleRight).At(0.6f, 0.5f, 0.9f, 0.95f);
-            look = UIFactory.Text("Look", info.transform, "", 27, TextAnchor.MiddleLeft, UIFactory.Muted).At(0.09f, 0.06f, 0.93f, 0.48f);
-            action = UIFactory.Button("Action", Root, "-", UIFactory.Accent, Act, 46, "icon_coin").At(0.61f, 0.435f, 0.97f, 0.53f);
-            actionIcon = action.transform.Find("icon_coin").GetComponent<Image>();
+            var sheet = UIFactory.Panel("Sheet", Root, UIFactory.Night, true).At(0f, 0f, 1f, 0.56f);
+            sheet.rectTransform.offsetMin = new Vector2(-20f, -60f);
+            sheet.rectTransform.offsetMax = new Vector2(20f, 0f);
+            var area = UIFactory.Stretch("Area", Root).At(0f, 0f, 1f, 0.56f);
 
-            var back = UIFactory.Image("GridBack", Root, new Color(0.04f, 0.065f, 0.12f, 0.9f), true).At(0f, 0f, 1f, 0.42f);
-            var grid = UIFactory.ScrollGrid("Grid", back.transform, 4, new Vector2(245f, 300f), 16f);
+            var info = UIFactory.Card("Info", area, UIFactory.Surface).Top(-66f, 164f, UIFactory.Edge, UIFactory.Edge);
+            heroName = UIFactory.Text("Name", info.transform, "", 58, TextAnchor.MiddleLeft).Fit(30).Top(14f, 74f, 30f, 10f, 0f, 0.4f);
+            tierChip = UIFactory.Pill("Tier", info.transform, Color.white).Box(0.4f, 1f, 96f, -52f, 184f, 46f);
+            tier = UIFactory.Text("Text", tierChip.transform, "", 25).Fit().Inset(12f, 0f, 14f, 0f);
+            look = UIFactory.Note("Look", info.transform, "", 28).Fit(22).Top(90f, 48f, 32f, 8f, 0f, 0.64f);
+            action = UIFactory.Button("Action", info.transform, "-", UIFactory.Accent, Act, 44).Top(20f, 118f, 0f, 22f, 0.65f, 1f);
+
+            tabs = UIFactory.Tabs(area, new[] { "HEROES", "OUTFITS" }, _ => ShowTab()).Top(112f, 88f, UIFactory.Edge, UIFactory.Edge);
+            var list = UIFactory.Stretch("Lists", area).Inset(0f, 0f, 0f, 208f);
+            var grid = UIFactory.ScrollGrid("Heroes", list, 4, new Vector2(245f, 292f));
+            heroGrid = grid.parent.gameObject;
             foreach (var h in HeroCatalog.All)
             {
-                var hero = h;
-                var card = new Card();
-                card.Frame = UIFactory.Panel(h.Name, grid, TierColor(h.Tier), false, true);
-                var b = card.Frame.gameObject.AddComponent<Button>();
-                b.transition = Selectable.Transition.None;
-                b.onClick.AddListener(() => { App.Sfx.Ui("ui_click"); Select(hero.Id); });
-                var inner = UIFactory.Panel("Inner", card.Frame.transform, UIFactory.NavyLight);
-                UIFactory.Fill(inner.rectTransform, 7f);
-                inner.gameObject.AddComponent<Mask>();
-                var face = UIFactory.Image("Face", inner.transform, Color.white).At(0f, 0.14f, 1f, 1f);
-                face.sprite = HeroLibrary.Portrait(h.Id);
+                string id = h.Id;
+                var c = heroes[id] = MakeCard(grid, UIFactory.Tier(h.Tier), h.Name, h.Price, h.InGems, () => { hero = id; outfit = Profile.OutfitOf(id); Preview(); });
+                var window = c.Button.transform.Find("Window");
+                var face = UIFactory.Image("Face", window, Color.white).At(-0.05f, -0.08f, 1.05f, 1.02f);
+                face.transform.SetAsFirstSibling();
+                face.sprite = HeroLibrary.Portrait(id);
                 face.preserveAspect = true;
                 face.enabled = face.sprite != null;
-                UIFactory.Image("NameBack", inner.transform, new Color(0.04f, 0.065f, 0.12f, 0.92f)).At(0f, 0f, 1f, 0.2f);
-                UIFactory.Text("Name", inner.transform, h.Name.ToUpperInvariant(), 30).At(0f, 0f, 1f, 0.2f);
-                card.Lock = UIFactory.Image("Lock", inner.transform, new Color(0.02f, 0.04f, 0.08f, 0.5f)).At(0f, 0.2f, 1f, 1f);
-                card.Price = UIFactory.Panel("Price", card.Frame.transform, new Color(0.03f, 0.05f, 0.1f, 0.9f)).At(0.1f, 0.8f, 0.9f, 0.96f);
-                UIFactory.Icon(h.InGems ? "icon_gem" : "icon_coin", card.Price.transform, h.InGems ? UIFactory.GemBlue : UIFactory.Gold).At(0.05f, 0.12f, 0.35f, 0.88f);
-                card.Cost = UIFactory.Text("Cost", card.Price.transform, h.Price.ToString(), 30).At(0.32f, 0f, 1f, 1f);
-                card.Tick = UIFactory.Panel("Tick", card.Frame.transform, UIFactory.Friendly).Box(0.86f, 0.9f, 0f, 0f, 48f, 48f);
-                UIFactory.Icon("icon_check", card.Tick.transform, Color.white).At(0.15f, 0.15f, 0.85f, 0.85f);
-                cards[h.Id] = card;
+            }
+
+            grid = UIFactory.ScrollGrid("Outfits", list, 4, new Vector2(245f, 292f));
+            outfitGrid = grid.parent.gameObject;
+            foreach (var o in Outfits.All)
+            {
+                string id = o.Id;
+                var tint = id == Outfits.Original ? UIFactory.Slate : o.InGems ? UIFactory.Tier(HeroTier.Legendary) : o.Price > 500 ? UIFactory.Tier(HeroTier.Epic) : UIFactory.Tier(HeroTier.Rare);
+                var c = outfits[id] = MakeCard(grid, tint, o.Name, o.Price, o.InGems, () => { outfit = id; Preview(); });
+                Clothes(c.Button.transform.Find("Window"), id);
             }
         }
 
-        protected override void OnOpen() => Select(Profile.CharacterId);
-
-        public void Select(string id)
+        /// <summary>Jacket and trousers in the colours of the outfit.</summary>
+        static void Clothes(Transform window, string id)
         {
-            selected = HeroCatalog.Get(id).Id;
-            // Show the hero with its own rifle, so the preview matches what a purchase includes.
-            Shell.Stage?.SetHero(selected, selected == Profile.CharacterId ? Profile.SkinId : HeroCatalog.OwnSkin, true);
+            var root = UIFactory.Stretch("Clothes", window).At(0.1f, 0.2f, 0.9f, 0.98f);
+            root.SetAsFirstSibling();
+            var (top, legs, trim) = id == Outfits.Original ? (UIFactory.Hex("E8EEF8"), UIFactory.Hex("9FB3D1"), UIFactory.Accent) : OutfitPainter.Swatch(id);
+            UIFactory.Icon("wear_legs", root, Bright(legs));
+            UIFactory.Icon("wear_top", root, Bright(top));
+            UIFactory.Icon("wear_trim", root, Bright(trim));
+        }
+
+        /// <summary>Very dark cloth would vanish on the card.</summary>
+        static Color Bright(Color c)
+        {
+            float v = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+            return v < 0.28f ? Color.Lerp(c, Color.white, 0.16f) : c;
+        }
+
+        static Card MakeCard(Transform grid, Color color, string name, int price, bool gems, System.Action pick)
+        {
+            var c = new Card { Color = color, Button = UIFactory.CardButton(name, grid, color, pick) };
+            var window = UIFactory.Window("Window", c.Button.transform, UIFactory.Alpha(UIFactory.Ink, 0.28f), 1.3f).Inset(10f, 16f, 10f, 10f);
+            c.Dim = UIFactory.Image("Dim", window.transform, UIFactory.Alpha(UIFactory.Ink, 0.45f));
+            UIFactory.Gradient(UIFactory.Image("Shade", window.transform, Color.white).At(0f, 0f, 1f, 0.42f), UIFactory.Alpha(UIFactory.Ink, 0f), UIFactory.Alpha(UIFactory.Ink, 0.92f));
+            UIFactory.Text("Name", window.transform, name.ToUpperInvariant(), 32).Fit().Bottom(6f, 48f, 8f, 8f);
+            c.Price = UIFactory.Pill("Price", c.Button.transform, UIFactory.Alpha(UIFactory.Ink, 0.85f)).Top(16f, 50f, 40f, 40f);
+            UIFactory.Amount(c.Price.transform, UIFactory.Money(gems), price.ToString(), 32, out _);
+            c.Lock = UIFactory.Icon("icon_lock", c.Button.transform, Color.white).Box(1f, 0f, -44f, 86f, 52f, 52f);
+            c.Tick = UIFactory.Image("Tick", c.Button.transform, UIFactory.Friendly).Box(1f, 1f, -28f, -28f, 66f, 66f);
+            c.Tick.sprite = UIFactory.Sprite("btn_round");
+            UIFactory.Icon("icon_check", c.Tick.transform, Color.white).At(0.16f, 0.2f, 0.84f, 0.88f);
+            return c;
+        }
+
+        protected override void OnOpen()
+        {
+            hero = Profile.CharacterId;
+            outfit = Profile.OutfitOf(hero);
+            tabs.Select(0, false);
+            ShowTab();
+        }
+
+        public void ShowOutfits() { tabs.Select(1); }
+
+        void ShowTab()
+        {
+            heroGrid.SetActive(tabs.Current == 0);
+            outfitGrid.SetActive(tabs.Current == 1);
+            if (tabs.Current == 0) outfit = Profile.OutfitOf(hero);
+            Preview();
+        }
+
+        void Preview()
+        {
+            // The hero's own rifle paint unless this is the equipped one, so the preview shows what a purchase includes.
+            Shell.Stage?.SetHero(hero, hero == Profile.CharacterId ? Profile.SkinId : HeroCatalog.OwnSkin, Profile.WeaponId, outfit, true);
             Refresh();
         }
 
         void Act()
         {
-            var h = HeroCatalog.Get(selected);
-            if (Profile.OwnsHero(h.Id)) Run(Meta.Equip(hero: h.Id), h.Name + " is ready", "ui_reward");
+            var h = HeroCatalog.Get(hero);
+            if (tabs.Current == 1 && Profile.OwnsHero(hero))
+            {
+                var o = Outfits.Get(outfit);
+                string id = hero, style = outfit;
+                if (Profile.OwnsOutfit(hero, outfit)) Run(Meta.WearOutfit(hero, outfit), $"{h.Name} wears {o.Name}", "ui_reward");
+                else Run(BuyAndWear(id, style), o.Name + " unlocked");
+            }
+            else if (Profile.OwnsHero(h.Id)) Run(Meta.Equip(hero: h.Id), h.Name + " is ready", "ui_reward");
             else Run(Meta.BuyHero(h.Id), h.Name + " joined your crew");
         }
 
+        async System.Threading.Tasks.Task<string> BuyAndWear(string id, string style) => await Meta.BuyOutfit(id, style) ?? await Meta.WearOutfit(id, style);
+
         public override void Refresh()
         {
-            if (selected == null) return;
+            if (hero == null) return;
             var p = Profile;
-            foreach (var h in HeroCatalog.All)
-            {
-                var c = cards[h.Id];
-                bool owned = p.OwnsHero(h.Id);
-                c.Lock.gameObject.SetActive(!owned);
-                c.Price.gameObject.SetActive(!owned);
-                c.Tick.gameObject.SetActive(h.Id == p.CharacterId);
-                c.Frame.color = h.Id == selected ? Color.white : TierColor(h.Tier);
-            }
-            var s = HeroCatalog.Get(selected);
+            var s = HeroCatalog.Get(hero);
+            bool own = p.OwnsHero(hero), wardrobe = tabs.Current == 1;
+            foreach (var h in HeroCatalog.All) Paint(heroes[h.Id], p.OwnsHero(h.Id), h.Id == p.CharacterId, h.Id == hero);
+            foreach (var x in Outfits.All) Paint(outfits[x.Id], p.OwnsOutfit(hero, x.Id), x.Id == p.OutfitOf(hero), x.Id == outfit);
+
+            var o = Outfits.Get(outfit);
             heroName.text = s.Name.ToUpperInvariant();
-            tier.text = s.Tier.ToString().ToUpperInvariant();
-            tier.color = TierColor(s.Tier);
-            look.text = s.Look;
-            bool own = p.OwnsHero(s.Id), equipped = s.Id == p.CharacterId;
-            actionIcon.enabled = !own;
-            actionIcon.sprite = UIFactory.Sprite(s.InGems ? "icon_gem" : "icon_coin");
-            UIFactory.SetLabel(action, equipped ? "EQUIPPED" : own ? "SELECT" : s.Price.ToString());
-            action.interactable = !equipped && (own || (s.InGems ? p.Gems : p.Coins) >= s.Price);
+            tier.text = wardrobe ? o.Name.ToUpperInvariant() : s.Tier.ToString().ToUpperInvariant();
+            tierChip.color = wardrobe ? UIFactory.SurfaceHi : UIFactory.Tier(s.Tier);
+            look.text = wardrobe ? o.About : s.Look;
+            if (!own)
+            {
+                bool can = (s.InGems ? p.Gems : p.Coins) >= s.Price;
+                SetAction(action, "", s.Price, s.InGems, can, UIFactory.Friendly);
+            }
+            else if (!wardrobe) SetAction(action, hero == p.CharacterId ? "SELECTED" : "SELECT", 0, false, hero != p.CharacterId, UIFactory.Accent);
+            else if (p.OwnsOutfit(hero, outfit)) SetAction(action, p.OutfitOf(hero) == outfit ? "WEARING" : "WEAR", 0, false, p.OutfitOf(hero) != outfit, UIFactory.Accent);
+            else SetAction(action, "", o.Price, o.InGems, (o.InGems ? p.Gems : p.Coins) >= o.Price, UIFactory.Friendly);
+        }
+
+        static void Paint(Card c, bool owned, bool used, bool picked)
+        {
+            c.Dim.enabled = !owned;
+            c.Lock.enabled = !owned;
+            c.Price.gameObject.SetActive(!owned);
+            c.Tick.gameObject.SetActive(used);
+            UIFactory.SetColor(c.Button, picked ? Color.white : c.Color);
         }
     }
 }

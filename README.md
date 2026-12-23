@@ -1,20 +1,21 @@
 # Sniper Duel
 
-A 1v1 online sniper duel for mobile. One player hides behind cover that really breaks, the other aims through a scope and shoots, then roles swap. Walls take real holes and collapse, crates and sandbags wear down, fuel barrels blow up, and each side has a grenade, a smoke screen and a medkit to spend.
+A 1v1 online sniper duel for mobile. One player hides behind cover that really breaks, the other aims through a scope and shoots, then roles swap. Bullets go through walls, leave real holes and hit whoever is behind. Crates and sandbags wear down, fuel barrels blow up, and each side has a grenade, a smoke screen and a medkit to spend.
 
 - **Client:** Unity 6000.3.30f1 (URP, Input System, uGUI) — `client/`
 - **Server:** Nakama 3.43 authoritative match handler in TypeScript — `server/`
-- **Design spec:** [docs/nakama-implementation-guide.md](docs/nakama-implementation-guide.md) · rules, economy and screens: [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md) · architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Design spec:** [docs/nakama-implementation-guide.md](docs/nakama-implementation-guide.md) · rules, economy and screens: [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md) · look and controls: [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) · architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 ## Status
 
 | Area | State |
 |---|---|
 | Duel: hide, aim, shoot, swap, knockout, sudden death from round 9 | Done, offline and online rules |
-| Destruction: wall holes, collapse, chain explosions, breakable props | Done |
+| Free movement in cover; standing, crouching and prone | Done |
+| Destruction: bullets through walls, armoured cover, wall holes, collapse, chain explosions, breakable props | Done |
 | Gadgets: grenade, smoke (server hides the defender), medkit | Done |
-| 20 heroes, 3 rifles with upgrades, 20 rifle skins, 3 arenas | Done |
-| Menus: lobby, heroes, armory, missions and daily reward, ranks, settings | Done |
+| 20 heroes with 7 outfits each, 6 rifles with upgrades, 20 rifle skins, 6 maps that open with trophies | Done |
+| Menus: lobby, heroes, armory, missions and daily reward, trophies, maps, player profile, settings | Done |
 | Economy: coins, gems, trophies, leagues, win streaks | Done, server-side online and local for practice |
 | Bot duels: PLAY finds a bot rival for trophies, PRACTICE has nothing at stake; bots get harder as you win and easier as you lose | Done |
 | Online play | **Switched off for now** (`onlineEnabled` in `Resources/NakamaSettings`). The server passes its tests on a mock runtime only |
@@ -29,7 +30,7 @@ The art pack is not in this public repository. A fresh clone needs it copied in:
 2. Menu **Sniper Duel → Setup Project** (already run once; safe to re-run).
 3. Open `Assets/_Project/Scenes/Main.unity`, set the Game view to a portrait resolution (e.g. 1080×2340), press Play, tap **PLAY**.
 
-Controls: drag to move (hiding) or aim (shooting), **CROUCH**, **ZOOM**, **FIRE**. Editor keys: A/D or arrows, C crouch, Z zoom, Space fire, 1 and 2 gadgets.
+Controls: hiding, use the stick to walk and the three buttons to stand, crouch or lie down. Shooting, drag to aim, then **ZOOM** and **FIRE**. Editor keys: WASD or arrows, C crouch, X prone, Z zoom, Space fire, 1 and 2 gadgets.
 
 ### 2. Android build
 Menu **Sniper Duel → Build Android APK** writes `client/Builds/Android/SniperDuel.apk` (64-bit ARM phones, Android 8 or newer, signed with the debug key). Test on a real phone: x86 emulators crash at start, because their ARM translation lacks the SEVL instruction that Unity uses.
@@ -45,9 +46,9 @@ Menu **Sniper Duel → Build Android APK** writes `client/Builds/Android/SniperD
 
 | Suite | Command | Covers |
 |---|---|---|
-| Unity EditMode (46) | Test Runner → EditMode, or `Unity -batchmode -projectPath client -runTests -testPlatform EditMode` | Wall carving determinism, collapse, mesher, match rules, gadgets, props, smoke secrecy, sudden death, economy, protocol JSON, bot skill and rivals |
-| Unity PlayMode (4) | Test Runner → PlayMode | Chunk falls and settles; practice duel with the bot for 4 rounds; a strong bot beats a weak one in 8 full duels; leaving a duel costs trophies. `BotDuelTests.MeasureBalance` (run by name) prints bot win rates and pace |
-| Server (33) | `cd server && npm test` | The same rules online, reconnect and forfeit, bot matches, shop, missions, daily rewards, leaderboards |
+| Unity EditMode (53) | Test Runner → EditMode, or `Unity -batchmode -projectPath client -runTests -testPlatform EditMode` | Wall carving determinism, collapse, mesher, match rules, gadgets, props, smoke secrecy, sudden death, movement zone, stances, one hit per turn, outfits and profile items, economy, protocol JSON, bot skill and rivals |
+| Unity PlayMode (8) | Test Runner → PlayMode | Every visible body part can be hit in every stance; bullets pass walls and sandbags but not armour; hitboxes move with the body; bot bullets follow their laser; chunk falls and settles; practice duel with the bot for 4 rounds; a strong bot beats a weak one in 8 full duels; leaving a duel costs trophies. `BotDuelTests.MeasureBalance` (run by name) prints bot win rates and pace |
+| Server (40) | `cd server && npm test` | The same rules online, reconnect and forfeit, bot matches, shop, missions, daily rewards, leaderboards |
 
 ## Repository layout
 

@@ -18,6 +18,9 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
     initializer.registerRpc('upgrade_weapon', rpcUpgradeWeapon);
     initializer.registerRpc('buy_hero', rpcBuyHero);
     initializer.registerRpc('buy_skin', rpcBuySkin);
+    initializer.registerRpc('buy_outfit', rpcBuyOutfit);
+    initializer.registerRpc('wear_outfit', rpcWearOutfit);
+    initializer.registerRpc('set_profile', rpcSetProfile);
     initializer.registerRpc('claim_daily', rpcClaimDaily);
     initializer.registerRpc('claim_mission', rpcClaimMission);
     initializer.registerRpc('set_name', rpcSetName);
@@ -31,9 +34,19 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
 function onMatchmakerMatched(_ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, matches: nkruntime.MatchmakerResult[]): string | void {
     const ids: string[] = [];
     for (let i = 0; i < matches.length; i++) ids.push(matches[i].presence.userId);
-    const matchId = nk.matchCreate(MATCH_MODULE, { expected: ids.join(',') });
+    const matchId = nk.matchCreate(MATCH_MODULE, { expected: ids.join(','), trophies: lowestBest(nk, ids) });
     logger.info('Matchmaker paired %s -> %s', ids.join(','), matchId);
     return matchId;
+}
+
+/** Both players must have opened the arena they are sent to. */
+function lowestBest(nk: nkruntime.Nakama, ids: string[]): number {
+    let best = -1;
+    for (let i = 0; i < ids.length; i++) {
+        const b = readPlayer(nk, ids[i]).stats.bestTrophies;
+        if (best < 0 || b < best) best = b;
+    }
+    return Math.max(0, best);
 }
 
 /** Bot fallback after the matchmaking timeout (guide §7). */

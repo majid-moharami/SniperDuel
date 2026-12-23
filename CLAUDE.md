@@ -3,20 +3,22 @@
 1v1 online destructible-cover shooter. Unity client in `client/`, Nakama TypeScript server in `server/`. Read `docs/ARCHITECTURE.md` before changing gameplay or protocol.
 
 ## Invariants
-- **Rules live twice:** `server/src/match.ts` (online authority) and `client/Assets/_Project/Scripts/Core/Rules/DuelAuthority.cs` (offline authority). Keep them in sync. The same goes for `config.ts` ↔ `DuelConfig.cs`/`WeaponCatalog.cs`, `arena.ts` ↔ `ArenaLayouts.cs`, `protocol.ts` ↔ `Protocol/*.cs`, and `meta.ts` ↔ `Core/Meta/Economy.cs`.
+- **Rules live twice:** `server/src/match.ts` (online authority) and `client/Assets/_Project/Scripts/Core/Rules/DuelAuthority.cs` (offline authority). Keep them in sync. The same goes for `config.ts` ↔ `DuelConfig.cs`/`WeaponCatalog.cs`, `arena.ts` ↔ `ArenaLayouts.cs`/`MoveRules.cs`, `protocol.ts` ↔ `Protocol/*.cs`, and `meta.ts` ↔ `Core/Meta/Economy.cs`/`ProfileStyle.cs`.
 - Wire format: camelCase JSON (`Wire` helper in C#). New fields must be added on both sides.
 - Anything that must match across clients (wall carving, chunk ids) uses integer maths and `DeterministicRandom`, never `UnityEngine.Random`.
 - Gameplay code talks only to `MatchSession`. Never call Nakama from gameplay classes.
 - Content is data-driven (`CharacterDefinition`, `WeaponDefinition`, `GameContent`). Placeholders are used when prefabs are missing, so don't hard-code art. `ArtBuilder` builds hero prefabs, portraits and `GameContent` from `Assets/BreaklineAssets`.
-- Online is switched off (`NakamaSettings.onlineEnabled`). PLAY and PRACTICE both run `GameApp.StartBotDuel`. Bots must stay fair: `BotController` may only use the enemy position it can see. After changing bots or balance, run `BotDuelTests.MeasureBalance` by name.
+- Online is switched off (`NakamaSettings.onlineEnabled`). PLAY and PRACTICE both run `GameApp.StartBotDuel`. Bots must stay fair: `BotController` may only use the enemy position it can see or hear (`NoiseRules`). After changing bots or balance, run `BotDuelTests.MeasureBalance` by name.
 - `STATE_SYNC` is built per player so the shooter never learns a hidden defender's position. Don't broadcast it.
-- The repo is public: the art pack's models, textures and rendered portraits are git-ignored. Don't commit them.
+- UI is built only from `UIFactory` pieces, by the rules in `docs/DESIGN_SYSTEM.md`. Yellow is for the one main action per screen.
+- Laser, bullets and bot shots all go through `ShotCaster`. Never add a second ray for any of them.
+- The repo is public: the art pack's models, textures and anything baked or rendered from them (portraits, map pictures, `Resources/Weapons`, `Resources/OutfitMaps`) are git-ignored. Don't commit them.
 
 ## Tooling
 - Unity: `F:\GameDev\Unity\Editors\6000.3.30f1\Editor\Unity.exe`
   - Setup/compile: `Unity.exe -batchmode -quit -nographics -projectPath client -executeMethod SniperDuel.EditorTools.ProjectSetup.RunBatch -logFile client/Logs/setup.log`
   - Tests: `Unity.exe -batchmode -nographics -projectPath client -runTests -testPlatform EditMode|PlayMode -testResults client/Logs/<name>.xml -logFile client/Logs/tests.log` (no `-quit` with `-runTests`)
-  - Visual check: `-executeMethod SniperDuel.EditorTools.ProjectSetup.BuildWindowsDev`, then run the exe with `-sdAutoplay 60 -sdSpeed 2 -sdShots <dir>` (screenshots of menus, a duel and results).
+  - Visual check: `-executeMethod SniperDuel.EditorTools.ProjectSetup.BuildWindowsDev`, then run the exe with `-sdAutoplay 60 -sdSpeed 2 -sdShots <dir>` (screenshots of menus, a duel and results). `-sdMenus` = menus only, `-sdMap <id>` = straight to a duel there.
 - Server: `cd server && npm test` (builds `build/index.js` and runs `test/simulate.js` against a mock Nakama). `docker compose up -d` needs Docker Desktop.
 - Python is not on PATH on this machine. Use Node or PowerShell for scripting.
 

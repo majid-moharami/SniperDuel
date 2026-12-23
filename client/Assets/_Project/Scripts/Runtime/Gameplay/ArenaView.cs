@@ -45,7 +45,7 @@ namespace SniperDuel.Gameplay
         {
             Clear();
             BuildGround();
-            RooftopEnvironment.Build(transform, content, arenaId);
+            ArenaEnvironment.Build(transform, content, arenaId);
             var look = content.GetLook(arenaId);
             wallSurface = look != null ? look.wallSurface : Surface.Concrete;
             var wallMat = look != null && look.wall != null ? look.wall : content.wallMaterial != null ? content.wallMaterial : MaterialFactory.Lit(new Color(0.62f, 0.6f, 0.55f));
@@ -63,13 +63,13 @@ namespace SniperDuel.Gameplay
         /// <summary>One solid slab per rooftop; the street between them stays open. The back wall stops stray bullets.</summary>
         void BuildGround()
         {
-            float mid = (RooftopEnvironment.RoofFront + RooftopEnvironment.RoofBack) * 0.5f;
-            float depth = RooftopEnvironment.RoofBack - RooftopEnvironment.RoofFront;
+            float mid = (ArenaEnvironment.Front + ArenaEnvironment.Back) * 0.5f;
+            float depth = ArenaEnvironment.Back - ArenaEnvironment.Front;
             for (int side = 0; side < 2; side++)
             {
                 float s = side == 0 ? -1f : 1f;
-                Solid("Ground_" + side, new Vector3(0f, -0.5f, mid * s), new Vector3(RooftopEnvironment.RoofHalfWidth * 2f, 1f, depth));
-                Solid("Back_" + side, new Vector3(0f, 0.47f, (RooftopEnvironment.RoofBack + 0.1f) * s), new Vector3(RooftopEnvironment.RoofHalfWidth * 2f, 0.94f, 0.4f));
+                Solid("Ground_" + side, new Vector3(0f, -0.5f, mid * s), new Vector3(ArenaEnvironment.HalfWidth * 2f, 1f, depth));
+                Solid("Back_" + side, new Vector3(0f, 0.47f, (ArenaEnvironment.Back + 0.1f) * s), new Vector3(ArenaEnvironment.HalfWidth * 2f, 0.94f, 0.4f));
             }
         }
 

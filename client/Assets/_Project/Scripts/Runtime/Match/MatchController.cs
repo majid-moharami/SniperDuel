@@ -21,6 +21,7 @@ namespace SniperDuel.Match
         const float MoveSendInterval = 1f / 12f;
         const float AimSendInterval = 1f / 15f;
         const float UnzoomedFov = 42f;
+        const float PingSeconds = 2.6f;
 
         public event Action<StateSyncMsg> Ready;           // both players known, once
         public event Action<MatchOverMsg> Finished;
@@ -33,7 +34,8 @@ namespace SniperDuel.Match
         public bool Autopilot { get; set; }
         /// <summary>A bot that plays the local side (bot-against-bot checks). The player's own input is ignored.</summary>
         public Bot.BotController Pilot { get; set; }
-        float autoTimer, autoCoverX;
+        float autoTimer;
+        Vector2 autoCover;
         int autoStage;
         bool autoGadget;
 
@@ -63,12 +65,21 @@ namespace SniperDuel.Match
         float recoil;
         float aimSendTimer;
 
+        // what I hear of the enemy while I shoot
+        readonly NoiseTracker ears = new NoiseTracker(Environment.TickCount);
+        NoisePing ping;
+        float pingUntil;
+        Vector2 enemyAt;            // latest place from the authority
+        string enemyStance = Stances.Standing;
+
         // defender
-        float myX;
-        bool crouched;
+        float myX, myZ;
+        string stance = Stances.Standing;
         float moveSendTimer;
-        float sentX = float.NaN;
-        bool sentCrouch;
+        float sentX = float.NaN, sentZ;
+        string sentStance;
+        bool steering;              // false while still running back from the firing line
+        readonly MatchObstacles obstacles = new MatchObstacles();
 
         bool IsShooter => Last != null && Last.ActiveShooterId == me;
         bool IsDefender => Last != null && Last.DefenderId == me;
@@ -91,7 +102,7 @@ namespace SniperDuel.Match
             mc.Subscribe();
             hud.Show();
             hud.SetHint("Waiting for opponent...");
-            hud.SetMode(false, false, false, false, 0, false);
+            hud.SetMode(false, false, false, false, 0, 0, Stances.Standing);
             hud.SetConnectionStatus("");
             Sfx.Scene(true);
             return mc;
@@ -115,7 +126,7 @@ namespace SniperDuel.Match
             Session.ConnectionChanged += OnConnectionChanged;
             hud.FirePressed += Fire;
             hud.ZoomPressed += ToggleZoom;
-            hud.CrouchPressed += ToggleCrouch;
+            hud.StancePressed += SetMyStance;
             hud.LeavePressed += Leave;
             hud.GadgetPressed += UseGadget;
         }
@@ -143,7 +154,7 @@ namespace SniperDuel.Match
             {
                 hud.FirePressed -= Fire;
                 hud.ZoomPressed -= ToggleZoom;
-                hud.CrouchPressed -= ToggleCrouch;
+                hud.StancePressed -= SetMyStance;
                 hud.LeavePressed -= Leave;
                 hud.GadgetPressed -= UseGadget;
             }
@@ -159,6 +170,9 @@ namespace SniperDuel.Match
         {
             if (!arena.IsBuilt || s.Full)
             {
+                string arenaId = s.ArenaId ?? ArenaLayouts.DefaultArenaId;
+                obstacles.Walls = s.Walls ?? ArenaLayouts.Walls(arenaId);
+                obstacles.Props = s.Props ?? ArenaLayouts.Props(arenaId);
                 if (!arena.IsBuilt)
                 {
                     string id = s.ArenaId ?? ArenaLayouts.DefaultArenaId;
@@ -167,6 +181,7 @@ namespace SniperDuel.Match
                 }
                 if (s.Full) arena.Replay(s, cam.transform.position);
             }
+            obstacles.Barrels = s.Barrels;
             bool first = Last == null;
             bool wasSudden = Last != null && Last.SuddenDeath;
             Last = s;
@@ -176,19 +191,22 @@ namespace SniperDuel.Match
             {
                 if (!avatars.TryGetValue(p.UserId, out var avatar))
                 {
-                    avatar = CharacterAvatar.Create(p, content, cfg.SideZ, cfg.FiringZ);
+                    avatar = CharacterAvatar.Create(p, content, obstacles, cfg.FiringZ);
                     avatars[p.UserId] = avatar;
-                    if (p.UserId == me) { myX = p.X; crouched = p.Stance == Stances.Crouching; }
+                    if (p.UserId == me) { myX = p.X; myZ = p.Z; stance = Stances.Clean(p.Stance); }
                 }
                 if (p.UserId == me)
                 {
                     // Server truth for my position, except while I'm actively steering as defender.
-                    if (!IsDefender || s.Full) { myX = p.X; avatar.SnapX(p.X); }
+                    if (s.Full) avatar.Snap(p.X, p.Z);
+                    if (!IsDefender || s.Full || !steering) { myX = p.X; myZ = p.Z; avatar.SetTarget(p.X, p.Z); }
                 }
                 else if (!hiddenFromMe.Contains(p.UserId) && !enemyMasked)
                 {
-                    avatar.SetTargetX(p.X);
-                    avatar.SetStance(p.Stance == Stances.Crouching);
+                    avatar.SetTarget(p.X, p.Z);
+                    avatar.SetStance(p.Stance);
+                    enemyAt = new Vector2(p.X, p.Z);
+                    enemyStance = Stances.Clean(p.Stance);
                 }
                 avatar.SetFiringStep(p.UserId == s.ActiveShooterId && (s.State == MatchStates.AimingShootingPhase || s.State == MatchStates.ResolveShot));
             }
@@ -214,17 +232,23 @@ namespace SniperDuel.Match
         {
             var mine = MyAvatar;
             var enemy = EnemyAvatar;
-            enemyLaser.Hide();
+            if (State != MatchStates.ResolveShot && previous != MatchStates.ResolveShot) enemyLaser.Hide();
             myLaser.Hide();
             switch (State)
             {
                 case MatchStates.RoundPrep:
-                    hud.ShowBanner("GET READY", 2.5f);
+                    hud.ShowBanner("GET READY", 2.5f, UIFactory.Sky);
                     hud.SetHint("");
                     break;
                 case MatchStates.HidingPhase:
                     Sfx.Ui("turn_start");
+                    enemyLaser.Hide();
                     shotPending = false;
+                    ears.NewTurn();
+                    pingUntil = 0f;
+                    steering = false;
+                    sentX = float.NaN;
+                    stance = Stances.Standing;
                     zoomed = false;
                     autoGadget = false;
                     autoStage = 0;
@@ -232,12 +256,12 @@ namespace SniperDuel.Match
                     if (Autopilot && IsDefender) AutopilotPickCover();
                     if (IsDefender)
                     {
-                        hud.ShowBanner(suddenAnnounce ? "SUDDEN DEATH: HIDE!" : "HIDE!", suddenAnnounce ? 2.6f : 1.6f);
-                        hud.SetHint("Drag left or right to move. Crouch behind low cover.");
+                        hud.ShowBanner(suddenAnnounce ? "SUDDEN DEATH: HIDE!" : "TAKE COVER!", suddenAnnounce ? 2.6f : 1.6f, suddenAnnounce ? UIFactory.Danger : UIFactory.Sky);
+                        hud.SetHint("Bullets go through walls. Only armoured cover stops them!");
                     }
                     else
                     {
-                        hud.ShowBanner(suddenAnnounce ? "SUDDEN DEATH: 1.5X DAMAGE" : "YOUR RIVAL IS HIDING", suddenAnnounce ? 2.6f : 1.6f);
+                        hud.ShowBanner(suddenAnnounce ? "SUDDEN DEATH: 1.5X DAMAGE" : "YOUR RIVAL IS HIDING", suddenAnnounce ? 2.6f : 1.6f, suddenAnnounce ? UIFactory.Danger : UIFactory.Accent);
                         hud.SetHint("Get ready to shoot");
                         if (cfg.BlindHiding && enemy != null)
                         {
@@ -251,10 +275,11 @@ namespace SniperDuel.Match
                     if (IsShooter && previous != MatchStates.ResolveShot)
                     {
                         hud.ShowBanner("TAKE THE SHOT");
-                        hud.SetHint(Last.SmokeLeft > 0f ? "Smoke! You only know where they were." : "Drag to aim. Break their cover or blow up a barrel.");
+                        hud.SetHint(Last.SmokeLeft > 0f ? "Smoke! You only know where they were." : "Shoot through their cover. One hit ends your turn.");
                     }
-                    else if (IsDefender) hud.SetHint("Incoming fire! Stay hidden, keep moving.");
-                    if (IsShooter && enemy != null && yaw == 0f && pitch == 0f) AimAt(enemy.ChestPosition);
+                    else if (IsDefender) hud.SetHint("Watch the laser and keep moving.");
+                    // The scope opens on the middle of their side. Finding the enemy is the shooter's job.
+                    if (IsShooter && mine != null && previous != MatchStates.ResolveShot) AimAt(mine.Facing * 13f + Vector3.up * 1.1f);
                     break;
             }
             if (mine != null) mine.SetVisible(!(IsShooter && State == MatchStates.AimingShootingPhase));
@@ -264,17 +289,18 @@ namespace SniperDuel.Match
         void OnPlayerMove(PlayerMoveMsg m)
         {
             if (m.UserId == me || !avatars.TryGetValue(m.UserId, out var a)) return;
+            enemyAt = new Vector2(m.X, m.Z);
+            enemyStance = Stances.Clean(m.Stance);
             if (hiddenFromMe.Remove(m.UserId))
             {
-                a.SnapX(m.X);
                 a.SetVisible(true);
-                a.SetStance(m.Stance == Stances.Crouching, true);
-                if (IsShooter) AimAt(a.ChestPosition);
+                a.Snap(m.X, m.Z);
+                a.SetStance(m.Stance, true);
             }
             else
             {
-                a.SetTargetX(m.X);
-                a.SetStance(m.Stance == Stances.Crouching);
+                a.SetTarget(m.X, m.Z);
+                a.SetStance(m.Stance);
             }
         }
 
@@ -282,8 +308,10 @@ namespace SniperDuel.Match
         {
             if (m.UserId == me || m.Origin == null || m.Dir == null) return;
             var dir = WallChunk.ToVector(m.Dir);
-            enemyLaser.Show(WallChunk.ToVector(m.Origin), dir, true);
-            if (avatars.TryGetValue(m.UserId, out var a)) a.AimWeapon(dir);
+            avatars.TryGetValue(m.UserId, out var a);
+            lastAimDir = dir;
+            enemyLaser.Show(m.UserId, WallChunk.ToVector(m.Origin), dir, true, true, a != null ? a.MuzzlePosition : (Vector3?)null);
+            if (a != null) a.AimWeapon(dir);
         }
 
         void OnShotResult(ShotResultMsg r)
@@ -298,8 +326,13 @@ namespace SniperDuel.Match
             avatars.TryGetValue(r.ShooterId, out var shooter);
             if (r.ShooterId != me && shooter != null)
             {
-                Vector3 from = shooter.MuzzlePosition;
-                Vector3 to = r.WorldHit != null ? WallChunk.ToVector(r.WorldHit) : from + shooter.Facing * ShotCaster.MaxRange;
+                // Bullet, tracer and laser are one line: from the eye behind the scope, seen from the muzzle on.
+                Vector3 eye = r.Origin != null ? WallChunk.ToVector(r.Origin) : shooter.EyePosition;
+                Vector3 flight = r.WorldHit != null ? (WallChunk.ToVector(r.WorldHit) - eye).normalized : lastAimDir != Vector3.zero ? lastAimDir : shooter.Facing;
+                Vector3 to = r.WorldHit != null ? WallChunk.ToVector(r.WorldHit) : eye + flight * ShotCaster.MaxRange;
+                Vector3 from = eye + flight * Mathf.Max(0f, Vector3.Dot(shooter.MuzzlePosition - eye, flight));
+                enemyLaser.Show(r.ShooterId, eye, flight, false, true, shooter.MuzzlePosition);
+                enemyLaser.HideAfter(0.45f);
                 Fx.Instance?.Tracer(from, to, shooter.Weapon.tracerColor);
                 Fx.Instance?.Muzzle(from, (to - from).normalized);
                 Sfx.Play(shooter.Weapon.fireSound, 1f, from);
@@ -318,29 +351,62 @@ namespace SniperDuel.Match
                 if (r.TargetId == me) { hud.ShowPopup("-" + r.DamageDealt, UIFactory.Danger); hud.ShowHurt(); CameraShake.Kick(0.5f); }
                 else
                 {
-                    hud.ShowPopup((r.IsHeadshot ? "HEAD SHOT  -" : "-") + r.DamageDealt, r.IsHeadshot ? UIFactory.Gold : UIFactory.Accent);
+                    bool through = r.Pierced != null && r.Pierced.Count > 0;
+                    hud.ShowPopup((r.IsHeadshot ? "HEAD SHOT  -" : through ? "THROUGH COVER  -" : "-") + r.DamageDealt, r.IsHeadshot ? UIFactory.Gold : UIFactory.Accent);
                     hud.ShowHit(r.IsHeadshot);
                 }
+                if (r.TurnOver && r.RemainingHp > 0) AnnounceTurnOver(r.TargetId);
             }
-            else if (r.ShooterId == me && r.HitType == HitTypes.Miss) hud.ShowPopup("MISS", Color.white);
+            else if (r.HitType == HitTypes.Blocked)
+            {
+                if (r.WorldHit != null) Sfx.Play("impact_metal", 1f, WallChunk.ToVector(r.WorldHit));
+                hud.ShowPopup(r.ShooterId == me ? "BLOCKED BY ARMOUR" : "ARMOUR HELD", Color.white);
+            }
+            else if (r.ShooterId == me && r.HitType == HitTypes.Miss) hud.ShowPopup(PassedClose(r) ? "SO CLOSE!" : "MISS", Color.white);
             if (Last != null && r.ShooterId == Last.ActiveShooterId) Last.ShotsLeft = r.ShotsLeft;
             RefreshHp();
         }
 
+        Vector3 lastAimDir;
+
+        bool PassedClose(ShotResultMsg r)
+        {
+            var enemy = EnemyAvatar;
+            if (enemy == null || Last.SmokeLeft > 0f) return false;
+            Vector3 dir = AimRotation(MyAvatar) * Vector3.forward;
+            return Vector3.Cross(dir, enemy.ChestPosition - FiringEye(MyAvatar)).magnitude < 0.75f;
+        }
+
+        void AnnounceTurnOver(string victimId)
+        {
+            if (victimId == me) hud.ShowBanner("YOU'RE HIT!  YOUR TURN NEXT", 1.4f, UIFactory.Danger);
+            else hud.ShowBanner("HIT!  TURN OVER", 1.4f, UIFactory.Friendly);
+            hud.SetHint("");
+        }
+
+        /// <summary>Marks where the bullet went through and where it ended.</summary>
         void ShowImpact(ShotResultMsg r)
         {
-            if (r.WorldHit == null || Fx.Instance == null || r.HitType == HitTypes.Wall) return; // walls make their own dust
-            Vector3 at = WallChunk.ToVector(r.WorldHit);
+            if (Fx.Instance == null) return;
             Vector3 toShooter = avatars.TryGetValue(r.ShooterId, out var s) ? -s.Facing : Vector3.up;
+            if (r.Pierced != null)
+                foreach (var p in r.Pierced)
+                {
+                    if (p.WorldHit == null || p.Kind == HitTypes.Wall) continue; // walls make their own dust
+                    Vector3 hole = WallChunk.ToVector(p.WorldHit);
+                    if (p.Kind == HitTypes.Prop && p.Id != null && arena.Props.TryGetValue(p.Id, out var cover)) Fx.Instance.Impact(cover.Surface, hole, toShooter, cover.Broken ? null : cover.DecalRoot);
+                    else Fx.Instance.Impact(arena.WallSurface, hole, toShooter);
+                }
+            if (r.WorldHit == null) return;
+            Vector3 at = WallChunk.ToVector(r.WorldHit);
             switch (r.HitType)
             {
                 case HitTypes.Body:
                 case HitTypes.Head: Fx.Instance.Impact(Surface.Body, at, toShooter); break;
                 case HitTypes.Barrel: Fx.Instance.Impact(Surface.Metal, at, toShooter); break;
-                case HitTypes.Prop:
+                case HitTypes.Blocked:
                     if (r.PropId != null && arena.Props.TryGetValue(r.PropId, out var prop)) Fx.Instance.Impact(prop.Surface, at, toShooter, prop.Broken ? null : prop.DecalRoot);
                     break;
-                case HitTypes.Cover: Fx.Instance.Impact(arena.WallSurface, at, toShooter); break;
                 default: Fx.Instance.Impact(Surface.Concrete, at, at.y < 0.05f ? Vector3.up : toShooter, arena.transform); break;
             }
         }
@@ -348,6 +414,8 @@ namespace SniperDuel.Match
         void OnPropState(PropStateMsg m)
         {
             arena.ApplyPropState(m);
+            var known = obstacles.Props.Find(p => p.PropId == m.PropId);
+            if (known != null) known.Broken = m.Broken;
             if (m.Broken && IsShooter) hud.ShowPopup("COVER BROKEN", Color.white);
         }
 
@@ -356,15 +424,20 @@ namespace SniperDuel.Match
         void UseGadget(string gadget)
         {
             if (ended || Last == null) return;
-            float x = 0f;
-            if (gadget == Gadgets.Frag)
-            {
-                // It lands on the enemy's line where the scope is pointing.
-                Vector3 eye = FiringEye(MyAvatar), dir = AimRotation(MyAvatar) * Vector3.forward;
-                float enemyZ = MyAvatar.Side == 0 ? cfg.SideZ : -cfg.SideZ;
-                x = eye.x + dir.x * (enemyZ - eye.z) / dir.z;
-            }
-            Session.Send(OpCodes.UseGadget, new UseGadgetMsg { Gadget = gadget, X = Mathf.Round(x * 100f) / 100f });
+            Vector3 at = Vector3.zero;
+            if (gadget == Gadgets.Frag) at = FragTarget();
+            Session.Send(OpCodes.UseGadget, new UseGadgetMsg { Gadget = gadget, X = Mathf.Round(at.x * 100f) / 100f, Z = Mathf.Round(at.z * 100f) / 100f });
+        }
+
+        /// <summary>Over the thing the scope points at and just behind it, always on the enemy's ground.</summary>
+        Vector3 FragTarget()
+        {
+            Vector3 eye = FiringEye(MyAvatar), dir = AimRotation(MyAvatar) * Vector3.forward;
+            float away = MyAvatar.Facing.z;
+            float z = ShotCaster.Probe(eye, dir, me).First.z * away + 1.2f;
+            z = Mathf.Clamp(z, cfg.MoveNearZ, cfg.MoveFarZ) * away;
+            float x = eye.x + dir.x * (z - eye.z) / dir.z;
+            return new Vector3(Mathf.Clamp(x, -cfg.LaneHalfWidth, cfg.LaneHalfWidth), 0f, z);
         }
 
         void OnGadget(GadgetEventMsg g)
@@ -387,7 +460,7 @@ namespace SniperDuel.Match
                         Sfx.Play("grenade_pin", 0.9f, user.transform.position);
                     }
                     ShowFragRing(at, g.Seconds);
-                    if (g.UserId != me) { hud.ShowBanner("GRENADE! MOVE!", 1.3f); Sfx.Ui("ui_error"); }
+                    if (g.UserId != me) { hud.ShowBanner("GRENADE! MOVE!", 1.3f, UIFactory.Danger); Sfx.Ui("ui_error"); }
                     break;
                 case Gadgets.Frag:
                     fragRingUntil = 0f;
@@ -455,7 +528,33 @@ namespace SniperDuel.Match
             arena.ApplyBarrelExplosion(b, true, cam.transform.position);
             foreach (var d in b.PlayerDamages)
                 ApplyBlast(d, "BLAST");
+            WarnAboutBarrel(b);
+            if (b.PlayerDamages.Count > 0) AnnounceTurnOver(b.PlayerDamages[0].UserId);
             RefreshHp();
+        }
+
+        /// <summary>A barrel on my side went off: say so, show where, and let it be felt even when it's out of view.</summary>
+        void WarnAboutBarrel(BarrelExplodeMsg b)
+        {
+            var mine = MyAvatar;
+            if (mine == null || b.Pos == null) return;
+            Vector3 at = WallChunk.ToVector(b.Pos), local = Quaternion.Inverse(Quaternion.LookRotation(mine.Facing)) * (at - mine.transform.position);
+            if (Mathf.Sign(at.z) != Mathf.Sign(mine.transform.position.z)) { CameraShake.Kick(0.25f); return; }
+            float distance = new Vector2(local.x, local.z).magnitude;
+            float near = Mathf.InverseLerp(9f, 1.5f, distance);
+            CameraShake.Kick(Mathf.Lerp(0.35f, 0.8f, near));
+            Sfx.Play("explosion", Mathf.Lerp(0.55f, 1f, near), null, 0.08f); // on top of the 3D sound, so it's never missed
+            hud.ShowDanger(Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg, Mathf.Lerp(0.55f, 1f, near));
+            if (GameSettings.Vibration) Handheld_Vibrate();
+            bool hurt = b.PlayerDamages.Exists(d => d.UserId == me);
+            if (!hurt) hud.ShowBanner("BARREL BLOWN ON YOUR SIDE", 1.5f, UIFactory.Danger);
+        }
+
+        static void Handheld_Vibrate()
+        {
+#if UNITY_ANDROID || UNITY_IOS
+            Handheld.Vibrate();
+#endif
         }
 
         void OnChunkTransform(ChunkTransformMsg m) => arena.ApplyChunkTransform(m);
@@ -489,20 +588,20 @@ namespace SniperDuel.Match
                 if (a.UserId == m.WinnerId) a.PlayVictory();
                 else if (m.Reason == "KO") a.PlayDeath(lastHitKind == "head", lastHitKind == "blast");
             }
-            // Watch the loser go down from the winner's side of the street.
+            // Watch the loser go down from above their cover, so no wall is in the way.
             var loser = draw ? null : m.WinnerId == me ? EnemyAvatar : MyAvatar;
             if (loser != null)
             {
                 Vector3 p = loser.transform.position, f = loser.Facing;
                 loser.SetVisible(true);
-                cam.Frame(p + f * 4.6f + new Vector3(1.4f, 2.3f, 0f), p + Vector3.up * 0.7f, 45f);
+                cam.Frame(p + f * 2.4f + new Vector3(0.8f, 4.8f, 0f), p + Vector3.up * 0.4f, 54f);
             }
             Sfx.Ui(draw ? "turn_start" : m.WinnerId == me ? "win" : "lose");
             hud.SetHint("");
-            hud.ShowBanner(draw ? "DRAW" : m.WinnerId == me ? "KNOCKOUT!" : "YOU ARE OUT", 2.4f);
+            hud.ShowBanner(draw ? "DRAW" : m.WinnerId == me ? "KNOCKOUT!" : "YOU ARE OUT", 2.4f, draw ? UIFactory.Slate : m.WinnerId == me ? UIFactory.Accent : UIFactory.Danger);
             smoke?.Set(0, 0f);
             hud.SetSmoke(0f, 1f);
-            hud.SetMode(false, false, false, false, 0, false);
+            hud.SetMode(false, false, false, false, 0, 0, Stances.Standing);
             myLaser.Hide();
             enemyLaser.Hide();
             Invoke(nameof(RaiseFinished), 2.6f);
@@ -554,8 +653,8 @@ namespace SniperDuel.Match
 
             if (Pilot != null)
             {
-                mine.SnapX(Pilot.X);
-                mine.SetStance(Pilot.Crouching);
+                if (IsDefender) mine.MoveTo(Pilot.X, Pilot.Z);
+                mine.SetStance(Pilot.Stance);
                 cam.FrameCover(mine);
                 return;
             }
@@ -570,23 +669,35 @@ namespace SniperDuel.Match
             else if (IsShooter) cam.FrameOverview(mine, cfg.FiringZ);
             else cam.FrameCover(mine);
 
-            hud.SetMode(shooting, defending, shooting || shooterResolving, zoomed, Last.ShotsLeft, crouched);
+            hud.SetMode(shooting, defending, shooting || shooterResolving, zoomed, Last.ShotsLeft, WeaponCatalog.Get(MyState?.WeaponId).Shots, stance);
+            UpdatePing(shooting);
             hud.SetFireEnabled(shooting && !shotPending && Last.ShotsLeft > 0);
+        }
+
+        /// <summary>Ring over the place where the enemy was heard. Drawn on the screen, because cover would hide it.</summary>
+        void UpdatePing(bool shooting)
+        {
+            float left = pingUntil - Time.time;
+            Vector3 at = cam.Camera.WorldToViewportPoint(new Vector3(ping.X, 0.9f, ping.Z));
+            if (!shooting || left <= 0f || at.z <= 0f) { hud.SetPing(Vector2.zero, 0f, 0f); return; }
+            float size = 2f * ping.Radius / (2f * at.z * Mathf.Tan(cam.Camera.fieldOfView * 0.5f * Mathf.Deg2Rad)); // share of the screen height
+            hud.SetPing(at, size, Mathf.Clamp01(left / 0.8f));
         }
 
         void UpdateDefender(CharacterAvatar mine, Vector2 drag, Keyboard kb, float dt)
         {
-            float screenToLane = 2.2f * cfg.LaneHalfWidth / Mathf.Max(1f, Screen.width);
-            float dx = drag.x * screenToLane;
+            Vector2 move = hud.Stick; // to the right, forward
             if (kb != null)
             {
-                if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) dx -= 4f * dt;
-                if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) dx += 4f * dt;
-                if (kb.cKey.wasPressedThisFrame) ToggleCrouch();
+                if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) move.x -= 1f;
+                if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) move.x += 1f;
+                if (kb.wKey.isPressed || kb.upArrowKey.isPressed) move.y += 1f;
+                if (kb.sKey.isPressed || kb.downArrowKey.isPressed) move.y -= 1f;
+                if (kb.cKey.wasPressedThisFrame) SetMyStance(stance == Stances.Crouching ? Stances.Standing : Stances.Crouching);
+                if (kb.xKey.wasPressedThisFrame) SetMyStance(stance == Stances.Prone ? Stances.Standing : Stances.Prone);
                 if (kb.digit1Key.wasPressedThisFrame) UseGadget(Gadgets.Smoke);
                 if (kb.digit2Key.wasPressedThisFrame) UseGadget(Gadgets.Medkit);
             }
-            if (mine.Side == 1) dx = -dx; // side 1 looks down -Z, so screen-right is world -X
             if (Autopilot && !autoGadget)
             {
                 autoGadget = true;
@@ -594,25 +705,38 @@ namespace SniperDuel.Match
                 if (s != null && s.Hp <= s.MaxHp - cfg.MedkitHeal && s.Medkits > 0) UseGadget(Gadgets.Medkit);
                 else if (Last.Round >= 3 && s != null && s.Smokes > 0) UseGadget(Gadgets.Smoke);
             }
-            if (Autopilot) dx += Mathf.Clamp(autoCoverX - myX, -3f * dt, 3f * dt);
-            myX = Mathf.Clamp(myX + dx, -cfg.LaneHalfWidth, cfg.LaneHalfWidth);
-            mine.SetTargetX(myX);
-            mine.SetStance(crouched);
+            float forward = mine.Facing.z; // side 1 looks down -Z, so its right is world -X
+            if (Autopilot)
+            {
+                float ax = autoCover.x, az = autoCover.y;
+                MoveRules.Detour(cfg, mine.Side, myX, myZ, ref ax, ref az, obstacles.Walls, obstacles.Props, obstacles.Barrels);
+                move = Vector2.ClampMagnitude(new Vector2(ax - myX, az - myZ) * forward * 4f, 1f);
+            }
+            if (!steering)
+            {
+                // Still on the way back from the firing line. The player takes over behind the cover line.
+                mine.SetStance(stance);
+                if (!mine.InZone(cfg)) return;
+                if (move == Vector2.zero && new Vector2(mine.transform.position.x - myX, mine.transform.position.z - myZ).sqrMagnitude > 0.01f) return;
+                steering = true;
+                myX = mine.transform.position.x;
+                myZ = mine.transform.position.z;
+            }
+            move = Vector2.ClampMagnitude(move, 1f) * (MoveRules.Speed(stance) * dt * forward);
+            myX += move.x;
+            myZ += move.y;
+            MoveRules.Resolve(cfg, mine.Side, ref myX, ref myZ, obstacles.Walls, obstacles.Props, obstacles.Barrels);
+            mine.MoveTo(myX, myZ);
+            mine.SetStance(stance);
 
             moveSendTimer -= dt;
-            if (moveSendTimer <= 0f && (Mathf.Abs(myX - sentX) > 0.02f || crouched != sentCrouch || float.IsNaN(sentX)))
-            {
-                moveSendTimer = MoveSendInterval;
-                sentX = myX;
-                sentCrouch = crouched;
-                Session.Send(OpCodes.PlayerMove, new PlayerMoveMsg
-                {
-                    X = Mathf.Round(myX * 100f) / 100f,
-                    Y = 0f,
-                    Z = mine.transform.position.z,
-                    Stance = crouched ? Stances.Crouching : Stances.Standing,
-                });
-            }
+            bool changed = float.IsNaN(sentX) || Mathf.Abs(myX - sentX) > 0.02f || Mathf.Abs(myZ - sentZ) > 0.02f || stance != sentStance;
+            if (moveSendTimer > 0f || !changed) return;
+            moveSendTimer = MoveSendInterval;
+            sentX = myX;
+            sentZ = myZ;
+            sentStance = stance;
+            Session.Send(OpCodes.PlayerMove, new PlayerMoveMsg { X = Mathf.Round(myX * 100f) / 100f, Z = Mathf.Round(myZ * 100f) / 100f, Stance = stance });
         }
 
         void UpdateShooter(CharacterAvatar mine, Vector2 drag, Keyboard kb, float dt, bool canAim)
@@ -638,6 +762,12 @@ namespace SniperDuel.Match
             }
 
             if (Autopilot && canAim) RunAutopilotShooter(dt);
+            if (canAim && Last.SmokeLeft <= 0f && ears.Listen(dt, enemyAt.x, enemyAt.y, enemyStance, out var heard))
+            {
+                ping = heard;
+                pingUntil = Time.time + PingSeconds;
+                Sfx.Play("ping", 0.7f);
+            }
 
             Vector3 eye = FiringEye(mine);
             Quaternion aim = AimRotation(mine);
@@ -648,13 +778,13 @@ namespace SniperDuel.Match
             float fov = zoomed ? WeaponCatalog.Get(MyState?.WeaponId).ScopeFov : UnzoomedFov;
             cam.FrameScope(eye, seen, fov);
             mine.AimWeapon(dir);
-            myLaser.Show(eye, dir, false, beam: false);
+            myLaser.Show(me, eye, dir, false, beam: false);
 
             aimSendTimer -= dt;
             if (canAim && aimSendTimer <= 0f)
             {
                 aimSendTimer = AimSendInterval;
-                Session.Send(OpCodes.AimUpdate, new AimUpdateMsg { Origin = ShotCaster.V(eye), Dir = ShotCaster.V(dir) });
+                Session.Send(OpCodes.AimUpdate, new AimUpdateMsg { Origin = ShotCaster.V(eye), Dir = ShotCaster.V5(dir) });
             }
         }
 
@@ -728,15 +858,19 @@ namespace SniperDuel.Match
 
         void AutopilotPickCover()
         {
-            float[] covers = { -2.8f, 0f, 2.4f, -4.4f, 4.2f };
-            autoCoverX = covers[UnityEngine.Random.Range(0, covers.Length)] * (MyAvatar != null && MyAvatar.Side == 1 ? -1f : 1f);
-            crouched = UnityEngine.Random.value < 0.4f;
+            var mine = MyAvatar;
+            var wall = mine != null ? obstacles.Walls.FindAll(w => w.Side == mine.Side) : obstacles.Walls;
+            if (mine == null || wall.Count == 0) return;
+            var pick = wall[UnityEngine.Random.Range(0, wall.Count)];
+            autoCover = new Vector2(pick.X, pick.Z - mine.Facing.z * UnityEngine.Random.Range(0.8f, 1.8f));
+            stance = UnityEngine.Random.value < 0.35f ? Stances.Standing : UnityEngine.Random.value < 0.6f ? Stances.Crouching : Stances.Prone;
         }
 
-        void ToggleCrouch()
+        void SetMyStance(string wanted)
         {
-            if (!IsDefender) return;
-            crouched = !crouched;
+            if (!IsDefender || ended || wanted == stance) return;
+            stance = wanted;
+            Sfx.Play("footstep_1", 0.6f);
         }
 
         void Leave()

@@ -54,6 +54,8 @@ namespace SniperDuel.Bot
                 {
                     UserId = "bot", DisplayName = name, IsBot = true, CharacterId = hero.Id, WeaponId = weapon,
                     SkinId = rng.NextDouble() < 0.3 ? Pick(HeroCatalog.All.ToArray(), rng).Id : HeroCatalog.OwnSkin,
+                    OutfitId = rng.NextDouble() < 0.25 + skill * 0.4 ? Pick(Outfits.All, rng).Id : Outfits.Original,
+                    FrameId = ProfileItems.Frames.Last(f => f.Trophies <= Mathf.Max(player.BestTrophies, 0)).Id,
                     Trophies = Mathf.Max(0, player.Trophies + rng.Next(-40, 41)),
                 },
                 Loadout = new DuelAuthority.Loadout { WeaponId = weapon, WeaponLevel = level },

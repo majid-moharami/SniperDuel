@@ -120,7 +120,7 @@ namespace SniperDuel.App
 
         void OpenStage()
         {
-            if (stage == null) stage = LobbyStage.Create(transform, content, cam);
+            if (stage == null) stage = LobbyStage.Create(transform, content, cam, LobbyStage.MapFor(Meta.Profile, Meta));
         }
 
         void CloseStage()
@@ -156,10 +156,20 @@ namespace SniperDuel.App
             if (!cts.IsCancellationRequested) StartBotDuel(Mode.Play);
         }
 
-        /// <summary>Bot against bot, for tests: the local side is played by <paramref name="local"/> and nothing is saved.</summary>
-        public void StartBotTest(BotProfile local, BotProfile rival, string weaponId, int seed) => StartBotDuel(Mode.Practice, local, rival, weaponId, seed);
+        /// <summary>A map that was just unlocked, else the chosen one, else any that is open.</summary>
+        string PickMap(ProfileData p, System.Random rng)
+        {
+            string map = Meta.FreshMap ?? GameSettings.Map;
+            Meta.FreshMap = null;
+            if (!string.IsNullOrEmpty(map) && ArenaLayouts.All.Contains(map) && ArenaLayouts.Info(map).Trophies <= p.BestTrophies) return map;
+            var open = ArenaLayouts.Infos.Where(a => a.Trophies <= p.BestTrophies).ToArray();
+            return open[rng.Next(open.Length)].Id;
+        }
 
-        void StartBotDuel(Mode kind, BotProfile pilot = null, BotProfile rivalProfile = null, string testWeapon = null, int? seed = null)
+        /// <summary>Bot against bot, for tests: the local side is played by <paramref name="local"/> and nothing is saved.</summary>
+        public void StartBotTest(BotProfile local, BotProfile rival, string weaponId, int seed, string map = null) => StartBotDuel(Mode.Practice, local, rival, weaponId, seed, map);
+
+        void StartBotDuel(Mode kind, BotProfile pilot = null, BotProfile rivalProfile = null, string testWeapon = null, int? seed = null, string testMap = null)
         {
             searchCts?.Cancel(); // a search still running must not replace this duel later
             EndMatch();
@@ -174,7 +184,7 @@ namespace SniperDuel.App
                 rival.State.WeaponId = testWeapon;
                 rival.Loadout = new DuelAuthority.Loadout { WeaponId = testWeapon };
             }
-            offlineHost = OfflineMatchHost.Create(config, rng.Next(), ArenaLayouts.All[rng.Next(ArenaLayouts.All.Length)]);
+            offlineHost = OfflineMatchHost.Create(config, rng.Next(), test ? testMap ?? ArenaLayouts.All[rng.Next(ArenaLayouts.All.Length)] : PickMap(p, rng));
             offlineHost.Authority.RewardFor = (id, won, stats) => 
             {
                 if (id != "local" || test) return new Reward { Stats = stats };
@@ -185,6 +195,7 @@ namespace SniperDuel.App
             var human = new PlayerState
             {
                 UserId = "local", DisplayName = p.DisplayName, WeaponId = p.WeaponId, CharacterId = p.CharacterId, SkinId = p.SkinId, Trophies = p.Trophies,
+                OutfitId = p.OutfitOf(p.CharacterId), FrameId = p.FrameId,
             };
             if (test) human.WeaponId = testWeapon;
             var humanLink = offlineHost.Connect(human, new DuelAuthority.Loadout { WeaponId = human.WeaponId, WeaponLevel = test ? 0 : p.WeaponLevel(p.WeaponId) });
@@ -235,11 +246,12 @@ namespace SniperDuel.App
         void BeginMatch(MatchSession session)
         {
             CloseStage();
+            hud.Profile = Meta.Profile;
             match = MatchController.Create(session, content, hud, cam, config);
             match.Ready += s =>
             {
                 string me = session.LocalUserId;
-                versus.Show(s.Players.Find(p => p.UserId == me), s.Players.Find(p => p.UserId != me));
+                versus.Show(s.Players.Find(p => p.UserId == me), s.Players.Find(p => p.UserId != me), Meta.Profile, s.ArenaId);
             };
             match.Finished += OnMatchFinished;
             match.Abandoned += () =>
@@ -259,10 +271,11 @@ namespace SniperDuel.App
             EndMatch();
             Sfx.Scene(false);
             OpenStage();
-            stage.SetHero(Meta.Profile.CharacterId, Meta.Profile.SkinId);
+            var p = Meta.Profile;
+            stage.SetHero(p.CharacterId, p.SkinId, p.WeaponId, p.OutfitOf(p.CharacterId));
             stage.Pose(won);
             cam.SnapNow();
-            results.Show(msg, me, reward);
+            results.Show(msg, me, reward, p, Meta.FreshMap);
             RefreshOnline(); // the server already granted online rewards
         }
 

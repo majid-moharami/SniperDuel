@@ -3,11 +3,11 @@
 const DUEL_CONFIG = {
     tickRate: 10,
     maxHp: 100,
-    shotsPerTurn: 3,
     roundPrepSeconds: 3,
     hidingSeconds: 6,
     aimingSeconds: 12,
-    resolveMinSeconds: 0.6,
+    resolveMinSeconds: 0.4,      // slower rifles wait longer (cycleSeconds)
+    hitPauseSeconds: 1.3,        // a hit ends the turn; this long to see it
     chunkSettleMaxSeconds: 3,
     chainExplosionDelay: 0.15,
     disconnectGraceSeconds: 15,
@@ -15,7 +15,9 @@ const DUEL_CONFIG = {
     maxRounds: 30,
     blindHiding: true,
     laneHalfWidth: 5,
-    sideZ: 16,
+    sideZ: 14.5,                 // |z| where a player starts hiding
+    moveNearZ: 11.2,             // the defender may walk anywhere between these two |z|
+    moveFarZ: 17.5,
     firingZ: 10.4,
     hitValidationRadius: 2.2,
     botReportTimeoutSeconds: 2,
@@ -30,6 +32,10 @@ const DUEL_CONFIG = {
     smokesPerMatch: 1,
     medkitsPerMatch: 1,
     barrelPropDamage: 110,
+    barrelDamage: 60,            // at a player's position, falling to 5 at the edge
+    barrelHurtRadius: 4.2,       // wider than the radius that breaks walls
+    pierceFloor: 0.4,            // a bullet never keeps less than this share of its damage
+    maxPierced: 8,
 };
 
 interface PropKind {
@@ -37,6 +43,7 @@ interface PropKind {
     width: number;
     height: number;
     depth: number;
+    heavy?: boolean;    // armoured: bullets never pass, but enough of them (or a barrel) destroy it
 }
 
 const PROP_KINDS: { [kind: string]: PropKind } = {
@@ -44,6 +51,8 @@ const PROP_KINDS: { [kind: string]: PropKind } = {
     sandbags: { hp: 120, width: 1.8, height: 1.0, depth: 0.7 },
     barrier: { hp: 100, width: 1.8, height: 1.0, depth: 0.6 },
     airunit: { hp: 80, width: 1.4, height: 1.2, depth: 1.0 },
+    plate: { hp: 130, width: 1.3, height: 1.35, depth: 0.3, heavy: true },
+    bunker: { hp: 160, width: 1.6, height: 1.25, depth: 0.7, heavy: true },
 };
 
 interface WeaponStats {
@@ -52,14 +61,20 @@ interface WeaponStats {
     damage: number;
     headshotMultiplier: number;
     holeRadius: number;
+    shots: number;          // bullets per turn
+    pierceKeep: number;     // share of the damage left after each wall or prop the bullet passes through
+    cycleSeconds: number;   // time between shots
     price: number;
     upgradeBaseCost: number;
 }
 
 const WEAPONS: { [id: string]: WeaponStats } = {
-    rifle_scout: { id: 'rifle_scout', displayName: 'Scout', damage: 30, headshotMultiplier: 2.0, holeRadius: 0.25, price: 0, upgradeBaseCost: 150 },
-    rifle_breaker: { id: 'rifle_breaker', displayName: 'Breaker', damage: 38, headshotMultiplier: 1.6, holeRadius: 0.42, price: 1200, upgradeBaseCost: 250 },
-    rifle_hawk: { id: 'rifle_hawk', displayName: 'Hawk', damage: 26, headshotMultiplier: 2.6, holeRadius: 0.18, price: 1800, upgradeBaseCost: 300 },
+    rifle_scout: { id: 'rifle_scout', displayName: 'Scout', damage: 40, headshotMultiplier: 2.0, holeRadius: 0.25, shots: 3, pierceKeep: 0.75, cycleSeconds: 0.6, price: 0, upgradeBaseCost: 150 },
+    rifle_viper: { id: 'rifle_viper', displayName: 'Viper', damage: 28, headshotMultiplier: 1.8, holeRadius: 0.18, shots: 5, pierceKeep: 0.65, cycleSeconds: 0.4, price: 700, upgradeBaseCost: 180 },
+    rifle_breaker: { id: 'rifle_breaker', displayName: 'Breaker', damage: 55, headshotMultiplier: 1.6, holeRadius: 0.42, shots: 2, pierceKeep: 0.9, cycleSeconds: 1.1, price: 1200, upgradeBaseCost: 250 },
+    rifle_hawk: { id: 'rifle_hawk', displayName: 'Hawk', damage: 36, headshotMultiplier: 2.6, holeRadius: 0.16, shots: 3, pierceKeep: 0.65, cycleSeconds: 0.8, price: 1800, upgradeBaseCost: 300 },
+    rifle_longbow: { id: 'rifle_longbow', displayName: 'Longbow', damage: 48, headshotMultiplier: 2.0, holeRadius: 0.28, shots: 2, pierceKeep: 0.75, cycleSeconds: 0.9, price: 2600, upgradeBaseCost: 350 },
+    rifle_arc: { id: 'rifle_arc', displayName: 'Arc', damage: 45, headshotMultiplier: 1.5, holeRadius: 0.12, shots: 2, pierceKeep: 1, cycleSeconds: 1.2, price: 4000, upgradeBaseCost: 450 },
 };
 
 const DEFAULT_WEAPON_ID = 'rifle_scout';
@@ -85,6 +100,34 @@ const HERO_TIERS: { [tier: string]: HeroTier } = {
     epic: { hero: { coins: 0, gems: 60 }, skin: { coins: 0, gems: 25 }, heroes: ['frost', 'onyx', 'echo', 'kestrel', 'sol'] },
     legendary: { hero: { coins: 0, gems: 150 }, skin: { coins: 0, gems: 50 }, heroes: ['bishop', 'marshal'] },
 };
+
+/** Clothes. Every style can be bought for every hero; owned as 'hero:style'. */
+const OUTFITS: { [id: string]: Price } = {
+    arctic: { coins: 400, gems: 0 },
+    recon: { coins: 400, gems: 0 },
+    night: { coins: 900, gems: 0 },
+    racer: { coins: 900, gems: 0 },
+    royal: { coins: 0, gems: 40 },
+    cyber: { coins: 0, gems: 60 },
+};
+const DEFAULT_OUTFIT_ID = 'original';
+
+/** Profile picture frames open with bestTrophies, titles with lifetime stats. Banner colours are free. */
+const FRAMES: { [id: string]: number } = { steel: 0, silver: 200, gold: 500, platinum: 900, diamond: 1400, legend: 2000 };
+const DEFAULT_FRAME_ID = 'steel';
+
+type TitleMetric = 'matches' | 'wins' | 'headshots' | 'coverBroken' | 'bestStreak';
+
+const TITLES: { [id: string]: { metric: TitleMetric, need: number } } = {
+    rookie: { metric: 'matches', need: 0 },
+    duelist: { metric: 'matches', need: 10 },
+    winner: { metric: 'wins', need: 10 },
+    headhunter: { metric: 'headshots', need: 25 },
+    demolisher: { metric: 'coverBroken', need: 40 },
+    unstoppable: { metric: 'bestStreak', need: 5 },
+    veteran: { metric: 'matches', need: 100 },
+};
+const BANNERS = ['sky', 'ember', 'forest', 'violet', 'sand', 'night'];
 
 const DEFAULT_HERO_ID = 'rook';
 /** Means "the equipped hero's own skin"; always allowed. */
@@ -184,6 +227,12 @@ function weaponOf(id: string | undefined): WeaponStats {
 /** Upgrade levels add 8% damage and 5% hole radius each (same formula as the client). */
 function weaponDamage(w: WeaponStats, level: number): number {
     return Math.round(w.damage * (1 + 0.08 * level));
+}
+
+/** Damage of a hit after passing through some cover (same formula as the client). */
+function weaponHitDamage(w: WeaponStats, level: number, head: boolean, layers: number): number {
+    const keep = Math.max(DUEL_CONFIG.pierceFloor, Math.pow(w.pierceKeep, layers));
+    return Math.round(weaponDamage(w, level) * (head ? w.headshotMultiplier : 1) * keep);
 }
 
 function weaponHoleRadius(w: WeaponStats, level: number): number {

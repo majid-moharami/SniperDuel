@@ -15,6 +15,8 @@ namespace SniperDuel.App
     {
         float duration;
         float every = 1.5f;
+        bool menusOnly;
+        string map;
         string folder;
         int shot;
 
@@ -23,12 +25,13 @@ namespace SniperDuel.App
         {
             string[] args = Environment.GetCommandLineArgs();
             float seconds = -1f;
-            string dir = null;
+            string dir = null, map = null;
             float interval = 1.5f;
             for (int i = 0; i < args.Length - 1; i++)
             {
                 if (args[i] == "-sdAutoplay") float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out seconds);
                 if (args[i] == "-sdShots") dir = args[i + 1];
+                if (args[i] == "-sdMap") map = args[i + 1];
                 if (args[i] == "-sdSpeed" && float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float speed)) Time.timeScale = Mathf.Clamp(speed, 0.5f, 4f);
                 if (args[i] == "-sdShotEvery") float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out interval);
             }
@@ -37,6 +40,8 @@ namespace SniperDuel.App
             DontDestroyOnLoad(go);
             var auto = go.AddComponent<DevAutoplay>();
             auto.duration = seconds;
+            auto.map = map;
+            auto.menusOnly = Array.IndexOf(args, "-sdMenus") >= 0;
             auto.every = Mathf.Max(0.2f, interval);
             auto.folder = string.IsNullOrEmpty(dir) ? Path.Combine(Application.persistentDataPath, "autoplay") : dir;
             Directory.CreateDirectory(auto.folder);
@@ -47,23 +52,34 @@ namespace SniperDuel.App
         {
             yield return new WaitForSeconds(1.5f);
             var app = GameApp.Instance;
-            foreach (UI.MenuShell.Page page in Enum.GetValues(typeof(UI.MenuShell.Page)))
+            // "-sdMap <id>": straight into a duel there, a strong bot on your side against a weak one.
+            if (map == null) foreach (UI.MenuShell.Page page in Enum.GetValues(typeof(UI.MenuShell.Page)))
             {
                 app.Menu.Open(page);
-                yield return new WaitForSeconds(1.2f);
+                yield return new WaitForSecondsRealtime(0.9f);
                 yield return Capture("menu_" + page);
+                // Pages with tabs: look at the others too.
+                foreach (var tabs in app.Menu.GetComponentsInChildren<UI.Tabs>())
+                    for (int i = 1; i < tabs.Count; i++)
+                    {
+                        tabs.Select(i);
+                        yield return new WaitForSecondsRealtime(0.7f);
+                        yield return Capture($"menu_{page}_{i}");
+                    }
             }
+            if (menusOnly) { Application.Quit(); yield break; }
             app.Menu.Open(UI.MenuShell.Page.Lobby);
-            app.StartPractice();
+            if (map != null) app.StartBotTest(Bot.BotProfile.For(1f, Bot.BotStyle.Steady), Bot.BotProfile.For(0f, Bot.BotStyle.Rusher), app.Meta.Profile.WeaponId, 7, map);
+            else app.StartPractice();
             yield return null;
-            if (app.CurrentMatch != null) app.CurrentMatch.Autopilot = true;
+            if (map == null && app.CurrentMatch != null) app.CurrentMatch.Autopilot = true;
 
             float end = Time.realtimeSinceStartup + duration;
             float next = Time.realtimeSinceStartup + every;
             while (Time.realtimeSinceStartup < end)
             {
                 var m = app.CurrentMatch;
-                if (m != null && !m.Autopilot) m.Autopilot = true;
+                if (map == null && m != null && !m.Autopilot) m.Autopilot = true;
                 if (Time.realtimeSinceStartup >= next)
                 {
                     next += every;
@@ -74,7 +90,9 @@ namespace SniperDuel.App
                 {
                     yield return new WaitForSeconds(1.4f);
                     yield return Capture("knockout");
-                    yield return new WaitForSeconds(3f);
+                    app.Meta.FreshMap = map; // shows the "new map" card
+                    yield return new WaitForSeconds(1.5f);
+                    yield return new WaitForSecondsRealtime(2.5f); // the menus animate in real time
                     yield return Capture("results");
                     break;
                 }

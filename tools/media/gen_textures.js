@@ -202,8 +202,140 @@ function roof() {
   }, H, 3.2);
 }
 
+/** Blown sand: long soft ripples that wander, with fine grain. */
+function sand() {
+  const bend = fbm(61, 3, 3), broad = fbm(62, 3, 4), fine = fbm(63, 128, 1), grain = fbm(64, 64, 2, 0.8), patch = fbm(65, 4, 3);
+  const H = field(), R = field();
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x;
+    const wave = Math.sin(((y / N) * 16 + bend(x, y) * 1.6 + (x / N) * 2) * Math.PI * 2);
+    const calm = smooth(-0.2, 0.45, patch(x, y));
+    R[i] = (0.5 + 0.5 * wave) ** 1.6 * (1 - calm * 0.75);
+    H[i] = R[i] * 0.55 + broad(x, y) * 0.35 + grain(x, y) * 0.08 + fine(x, y) * 0.05;
+  }
+  save('sand', (x, y, i) => mul(mix([212, 164, 108], [238, 200, 146], clamp(R[i] * 0.6 + 0.3 + broad(x, y) * 0.5)), 1 + grain(x, y) * 0.08 + fine(x, y) * 0.07), H, 3);
+}
+
+/** Cut sandstone blocks in uneven courses, with the layers of the rock showing. */
+function sandstone() {
+  const r = rng(71), strata = fbm(72, 3, 4, 0.55, 28), grain = fbm(73, 96, 2, 0.8), wear = fbm(74, 7, 4), wob = fbm(75, 12, 3);
+  const rows = [0, 118, 214, 338, 430, N].slice(), cuts = rows.slice(0, -1).map(() => { const o = r() * 180; return [o, o + 150 + r() * 50, o + 330 + r() * 40]; });
+  const tone = cuts.map(() => [r(), r(), r()]);
+  const H = field(), M = field(), T = field();
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, Y = wrap(Math.round(y + wob(x, y) * 3));
+    let row = 0;
+    while (Y >= rows[row + 1]) row++;
+    const c = cuts[row];
+    let edge = 1e9, id = 2;
+    for (let k = 0; k < 3; k++) {
+      let d = x + wob(y, x) * 3 - c[k];
+      d -= Math.round(d / N) * N;
+      if (Math.abs(d) < Math.abs(edge)) edge = d, id = d >= 0 ? k : (k + 2) % 3;
+    }
+    const e = Math.min(Math.abs(edge), Y - rows[row], rows[row + 1] - Y);
+    M[i] = smooth(2, 9 + wear(x, y) * 6, e);
+    T[i] = tone[row][id];
+    H[i] = M[i] * 0.7 + strata(x, y) * 0.22 * M[i] + grain(x, y) * 0.1 + wear(x, y) * 0.2 + T[i] * 0.08;
+  }
+  save('sandstone', (x, y, i) => {
+    let c = mix([204, 138, 88], [226, 172, 116], T[i]);
+    c = mix(c, [178, 104, 66], smooth(0.05, 0.5, strata(x, y)) * 0.55);
+    return mul(mix([128, 82, 54], c, 0.25 + 0.75 * M[i]), 1 + grain(x, y) * 0.1 + wear(x, y) * 0.1);
+  }, H, 4);
+}
+
+/** Packed snow with soft wind-shaped dents and a few sparkling grains. */
+function snow() {
+  const broad = fbm(81, 3, 5, 0.5), dents = fbm(82, 9, 3), fine = fbm(83, 110, 2, 0.7), crust = fbm(84, 5, 4, 0.55, 14);
+  const r = rng(85), H = field(), G = field();
+  for (let k = 0; k < 900; k++) dot(G, r() * N, r() * N, 0.4 + r() * 0.7, 0.5 + r() * 0.5);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x;
+    H[i] = broad(x, y) * 0.7 + dents(x, y) * 0.3 + smooth(0, 0.4, crust(x, y)) * 0.18 + fine(x, y) * 0.05;
+  }
+  save('snow', (x, y, i) => {
+    const c = mix([206, 222, 242], [247, 250, 255], clamp(0.55 + broad(x, y) * 0.7 + dents(x, y) * 0.35));
+    return mix(mul(c, 1 + fine(x, y) * 0.03), [255, 255, 255], G[i] * 0.8);
+  }, H, 3.4);
+}
+
+/** Grey-blue cinder blocks with frost in the joints. */
+function cinder() {
+  const ROWS = 4, bh = N / ROWS, bw = N / 2, r = rng(91), tone = Array.from({ length: 8 }, () => r());
+  const grain = fbm(92, 90, 2, 0.8), mott = fbm(93, 6, 4), frost = fbm(94, 9, 4), P = field(), H = field(), M = field();
+  for (let k = 0; k < 1500; k++) dot(P, r() * N, r() * N, 0.5 + r() ** 3 * 2.2, 0.3 + r() * 0.6);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, row = Math.floor(y / bh), sx = wrap(x + (row % 2 ? bw / 2 : 0));
+    const e = Math.min(sx % bw, bw - (sx % bw), y % bh, bh - (y % bh));
+    M[i] = smooth(3, 7, e);
+    H[i] = M[i] * 0.7 + mott(x, y) * 0.12 + grain(x, y) * 0.12 - P[i] * 0.35 * M[i];
+  }
+  save('cinder', (x, y, i) => {
+    const row = Math.floor(y / bh), id = row * 2 + Math.floor(wrap(x + (row % 2 ? bw / 2 : 0)) / bw);
+    let c = mul([142, 156, 174], 0.94 + tone[id] * 0.14 + mott(x, y) * 0.12 + grain(x, y) * 0.1 - P[i] * 0.22);
+    c = mix([196, 212, 230], c, M[i]);
+    return mix(c, [236, 243, 252], smooth(0.12, 0.42, frost(x, y)) * 0.7); // frost patches
+  }, H, 4);
+}
+
+/** Old temple stone: big worn slabs, moss creeping out of the joints. */
+function moss() {
+  const cells = cellular(101, 4, 0.7), mossy = fbm(102, 5, 5, 0.55), leaf = fbm(103, 60, 2, 0.8), grain = fbm(104, 90, 2, 0.8), broad = fbm(105, 3, 4), r = rng(106);
+  const tone = Array.from({ length: 16 }, () => r()), H = field(), M = field(), G = field(), T = field(), wob = fbm(107, 14, 3);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, [a, b, id] = cells(x + wob(x, y) * 7, y + wob(y, x) * 7);
+    M[i] = smooth(0.03, 0.12, b - a);
+    T[i] = tone[id];
+    G[i] = smooth(0.02, 0.32, mossy(x, y) + (1 - M[i]) * 0.5 - 0.1);
+    H[i] = M[i] * 0.55 + grain(x, y) * 0.09 + broad(x, y) * 0.2 + G[i] * (0.18 + leaf(x, y) * 0.22);
+  }
+  save('moss', (x, y, i) => {
+    const stone = mul(mix([134, 136, 122], [172, 170, 150], T[i]), 1 + grain(x, y) * 0.12 + broad(x, y) * 0.12);
+    const green = mix([70, 104, 44], [128, 162, 66], clamp(0.5 + leaf(x, y) * 0.9 + broad(x, y) * 0.4));
+    return mix(mix([82, 84, 70], stone, 0.3 + 0.7 * M[i]), green, G[i] * 0.88);
+  }, H, 4);
+}
+
+/** Corrugated container steel, neutral so it can be tinted; rust runs down from the scratches. */
+function corrugated() {
+  const rust = fbm(111, 6, 5, 0.55), run = fbm(112, 40, 3, 0.55, 3), grain = fbm(113, 100, 2, 0.8), H = field(), R = field(), W = field();
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, u = ((x / N) * 10) % 1;
+    W[i] = smooth(0.08, 0.2, u) * smooth(0.62, 0.5, u);
+    R[i] = smooth(0.2, 0.42, rust(x, y) * 0.75 + run(x, y) * 0.45);
+    H[i] = W[i] * 1.6 + grain(x, y) * 0.05 + R[i] * (0.05 + grain(x, y) * 0.1);
+  }
+  save('corrugated', (x, y, i) => {
+    const paint = mul([222, 222, 220], 0.86 + W[i] * 0.14 + rust(x, y) * 0.05 + grain(x, y) * 0.04);
+    return mix(paint, mul([140, 74, 40], 1 + grain(x, y) * 0.3), R[i] * 0.8);
+  }, H, 4);
+}
+
+/** Dark wet-looking square tiles for the night map. */
+function tile() {
+  const C = 4, s = N / C, r = rng(121), tone = Array.from({ length: C * C }, () => r()), grain = fbm(122, 90, 2, 0.8), dirt = fbm(123, 5, 4), H = field(), M = field();
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, e = Math.min(x % s, s - (x % s), y % s, s - (y % s));
+    M[i] = smooth(2, 6, e);
+    H[i] = M[i] * 0.6 + grain(x, y) * 0.05 + dirt(x, y) * 0.1;
+  }
+  save('tile', (x, y, i) => {
+    const id = Math.floor(y / s) * C + Math.floor(x / s);
+    const c = mix([84, 90, 120], [112, 118, 152], tone[id]);
+    return mul(mix([46, 48, 68], c, M[i]), 1 + dirt(x, y) * 0.22 + grain(x, y) * 0.07);
+  }, H, 3.4);
+}
+
 brick();
 concrete();
 plaster();
 roof();
-console.log(`Textures: 4 materials -> ${dir}`);
+sand();
+sandstone();
+snow();
+cinder();
+moss();
+corrugated();
+tile();
+console.log(`Textures: 11 materials -> ${dir}`);

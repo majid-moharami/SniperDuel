@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using SniperDuel.App;
+using SniperDuel.Arena;
 using SniperDuel.Gameplay;
 using SniperDuel.Match;
 using SniperDuel.Protocol;
@@ -24,31 +25,39 @@ namespace SniperDuel.Bot
         System.Random rng;
 
         // hiding
-        float x, targetX;
-        bool crouch, peeking;
+        float x, z, targetX, targetZ;
+        string stance = Stances.Standing;
+        bool peeking;
         float moveTimer, peekTimer, relocateTimer, exposedFor, laserFor, checkTimer, settleTimer;
-        float dodgeIn = -1f, dodgeX;
+        float dodgeIn = -1f;
+        Vector2 dodgeFrom;
         Vector3 threatEye, threatDir;
         float threatAge = 99f;
+        readonly MatchObstacles obstacles = new MatchObstacles();
 
         // shooting
-        float realX;                // from the network; used only to test whether the enemy can be seen
-        bool realCrouch;
-        float seenX;                // what the bot believes
-        bool seenCrouch;
+        Vector2 real;               // from the network; used only to test whether the enemy can be seen
+        string realStance = Stances.Standing;
+        Vector2 seen;               // what the bot believes
+        string seenStance = Stances.Standing;
         float seenFor;
-        int blindShots;
-        float thinkTimer, aimSendTimer, swayTime;
+        float heardRadius;          // how rough the last noise was; 0 = it saw the enemy
+        NoiseTracker ears;
+        readonly List<Vector2> tried = new List<Vector2>();   // places it already shot at this turn
+        float thinkTimer, aimSendTimer, swayTime, steadyFor;
         bool waitingResult;
         Vector3 aimDir;
         Vector3? aimTarget;
-        float aimTargetX;
+        Vector2 aimError, aimedAt;
         bool smoked;
+        Vector2 heard;
         float gadgetTimer;
 
         /// <summary>Pose, for a view that shows this bot as the local player (bot-against-bot checks).</summary>
         public float X => x;
-        public bool Crouching => crouch && !peeking;
+        public float Z => z;
+        public string Stance => shownStance;
+        string shownStance = Stances.Standing;
 
         public static BotController Create(MatchSession link, DuelConfig cfg, BotProfile profile, int seed)
         {
@@ -58,11 +67,13 @@ namespace SniperDuel.Bot
             bot.brain = profile ?? BotProfile.For(0.5f, BotStyle.Steady);
             bot.me = link.LocalUserId;
             bot.rng = new System.Random(seed);
+            bot.ears = new NoiseTracker(seed + 1);
             link.StateSync += bot.OnState;
             link.PlayerMove += bot.OnEnemyMove;
             link.ShotResult += bot.OnShotResult;
             link.AimUpdate += bot.OnEnemyAim;
             link.Gadget += bot.OnGadget;
+            link.PropState += bot.OnPropState;
             return bot;
         }
 
@@ -74,6 +85,7 @@ namespace SniperDuel.Bot
             link.ShotResult -= OnShotResult;
             link.AimUpdate -= OnEnemyAim;
             link.Gadget -= OnGadget;
+            link.PropState -= OnPropState;
         }
 
         float Rand(float a, float b) => a + (float)rng.NextDouble() * (b - a);
@@ -83,13 +95,31 @@ namespace SniperDuel.Bot
         PlayerState Mine => last?.Players.Find(p => p.UserId == me);
         int MySide => Mine?.Side ?? 1;
         float Sign => MySide == 0 ? 1f : -1f;           // towards the enemy
-        float MyZ => -Sign * cfg.SideZ;
-        float EnemyZ => Sign * cfg.SideZ;
         float MyFiringZ => -Sign * cfg.FiringZ;
         float EnemyFiringZ => Sign * cfg.FiringZ;
-        static float HeadY(bool crouched) => crouched ? 1.17f : 1.65f;
-        static float ChestY(bool crouched) => crouched ? 0.75f : 1.15f;
+
+        // Same places as the hitboxes of CharacterAvatar.
+        static Vector3 Head(float x, float z, string stance, float facing) =>
+            stance == Stances.Prone ? new Vector3(x, 0.45f, z + 0.5f * facing) : new Vector3(x, stance == Stances.Crouching ? 1.17f : 1.66f, z);
+        static Vector3 Chest(float x, float z, string stance, float facing) =>
+            stance == Stances.Prone ? new Vector3(x, 0.25f, z + 0.1f * facing) : new Vector3(x, stance == Stances.Crouching ? 0.78f : 1.2f, z);
+
         static bool Blocked(Vector3 from, Vector3 to) => Physics.Linecast(from, to, Layers.CoverMask, QueryTriggerInteraction.Ignore);
+
+        static readonly RaycastHit[] between = new RaycastHit[16];
+
+        /// <summary>0 = open, 1 = hidden but bullets get through, 2 = behind armour.</summary>
+        static int CoverBetween(Vector3 from, Vector3 to)
+        {
+            Vector3 d = to - from;
+            int n = Physics.RaycastNonAlloc(from, d.normalized, between, d.magnitude, Layers.CoverMask, QueryTriggerInteraction.Ignore), best = 0;
+            for (int i = 0; i < n; i++)
+            {
+                var prop = between[i].collider.GetComponent<PropView>();
+                best = Mathf.Max(best, prop != null && prop.Heavy ? 2 : 1);
+            }
+            return best;
+        }
 
         // ---------------------------------------------------------------- what the bot is told
 
@@ -98,23 +128,26 @@ namespace SniperDuel.Bot
             last = s;
             var mine = Mine;
             var enemy = s.Players.Find(p => p.UserId != me);
-            if (mine != null && (lastState == null || s.Full)) x = targetX = mine.X;
+            if (s.Walls != null) obstacles.Walls = s.Walls;
+            if (s.Props != null) obstacles.Props = s.Props;
+            obstacles.Barrels = s.Barrels;
+            if (mine != null && (lastState == null || s.Full)) { x = targetX = mine.X; z = targetZ = mine.Z; }
             smoked = s.SmokeLeft > 0f;
-            if (enemy != null && s.State != MatchStates.HidingPhase && !smoked) { realX = enemy.X; realCrouch = enemy.Stance == Stances.Crouching; }
+            if (enemy != null && s.State != MatchStates.HidingPhase && !smoked) { real = new Vector2(enemy.X, enemy.Z); realStance = Stances.Clean(enemy.Stance); }
             if (s.State == lastState && s.Round == lastRound) return;
             bool newTurn = s.Round != lastRound || lastState == MatchStates.HidingPhase;
             lastState = s.State;
             lastRound = s.Round;
 
-            if (s.State == MatchStates.HidingPhase && s.DefenderId == me) BeginHiding();
+            if (s.State == MatchStates.HidingPhase && s.DefenderId == me && mine != null) { x = mine.X; z = mine.Z; BeginHiding(); }
             if (s.State == MatchStates.AimingShootingPhase && s.ActiveShooterId == me && newTurn) BeginShooting(mine);
         }
 
         void OnEnemyMove(PlayerMoveMsg m)
         {
             if (m.UserId == me) return;
-            realX = m.X;
-            realCrouch = m.Stance == Stances.Crouching;
+            real = new Vector2(m.X, m.Z);
+            realStance = Stances.Clean(m.Stance);
         }
 
         void OnEnemyAim(AimUpdateMsg m)
@@ -133,8 +166,7 @@ namespace SniperDuel.Bot
                 waitingResult = false;
                 thinkTimer = Rand(brain.ThinkMin, brain.ThinkMax) * 0.6f;
                 aimTarget = null;
-                if (r.DamageDealt > 0) blindShots = 0;
-                else if (seenFor <= 0f && ++blindShots >= 2) GuessAgain();
+                if (r.DamageDealt <= 0 && seenFor <= 0f) GuessAgain();
             }
             else if (r.TargetId == me && r.DamageDealt > 0) settleTimer = Mathf.Min(settleTimer, Reaction); // that spot is known now
         }
@@ -142,9 +174,15 @@ namespace SniperDuel.Bot
         void OnGadget(GadgetEventMsg g)
         {
             if (g.Gadget != Gadgets.Frag || g.Stage != GadgetStages.Used || g.UserId == me || last?.DefenderId != me) return;
-            if (Mathf.Abs(g.X - x) > cfg.FragRadius + 0.3f || !Chance(brain.Dodge)) return;
+            if (new Vector2(g.X - x, g.Z - z).magnitude > cfg.FragRadius + 0.3f || !Chance(brain.Dodge)) return;
             dodgeIn = Reaction;
-            dodgeX = g.X;
+            dodgeFrom = new Vector2(g.X, g.Z);
+        }
+
+        void OnPropState(PropStateMsg m)
+        {
+            var p = obstacles.Props.Find(o => o.PropId == m.PropId);
+            if (p != null) p.Broken = m.Broken;
         }
 
         // ---------------------------------------------------------------- hiding
@@ -169,40 +207,74 @@ namespace SniperDuel.Bot
             return new Vector3(shooter != null ? shooter.X : 0f, 1.6f, EnemyFiringZ);
         }
 
-        /// <summary>Scores spots along the lane by how well they hide the bot. Weaker bots judge less accurately.</summary>
-        /// <param name="avoid">Lane position to get away from: a grenade, or the spot that was found out.</param>
-        void ChooseCover(float? avoid, float avoidRadius = 1.2f)
+        /// <summary>
+        /// Scores places all over its own side by how well they hide the bot and whether anything there stops a
+        /// bullet. Weaker bots judge less accurately.
+        /// </summary>
+        /// <param name="avoid">Place to get away from: a grenade, or the spot that was found out.</param>
+        void ChooseCover(Vector2? avoid, float avoidRadius = 1.2f)
         {
             Vector3 eye = ShooterEye();
             float best = float.MinValue;
-            for (float cx = -cfg.LaneHalfWidth + 0.3f; cx <= cfg.LaneHalfWidth - 0.3f; cx += 0.4f)
-            for (int c = 0; c < 2; c++)
+            foreach (var spot in Spots(MySide, obstacles))
             {
-                bool cr = c == 1;
-                float score = 0f;
-                if (Blocked(eye, new Vector3(cx, HeadY(cr), MyZ))) score += 2f;
-                if (Blocked(eye, new Vector3(cx, ChestY(cr), MyZ))) score += 2f;
-                if (Blocked(eye, new Vector3(cx - 0.25f, ChestY(cr), MyZ)) && Blocked(eye, new Vector3(cx + 0.25f, ChestY(cr), MyZ))) score += 1f;
-                if (!cr) score += 0.3f;
-                score -= Mathf.Abs(cx - x) * 0.08f;
-                score -= NearBarrelPenalty(cx) * brain.Barrels;
-                if (avoid.HasValue && Mathf.Abs(cx - avoid.Value) < avoidRadius) score -= 4f;
-                score += Rand(0f, brain.CoverError);
-                if (score <= best) continue;
-                best = score;
-                targetX = cx;
-                crouch = cr;
+                float cx = spot.x, cz = spot.y;
+                MoveRules.Resolve(cfg, MySide, ref cx, ref cz, obstacles.Walls, obstacles.Props, obstacles.Barrels);
+                float place = -Vector2.Distance(new Vector2(cx, cz), new Vector2(x, z)) * 0.1f - NearBarrelPenalty(cx, cz) * brain.Barrels;
+                if (avoid.HasValue && Vector2.Distance(new Vector2(cx, cz), avoid.Value) < avoidRadius) place -= 4f;
+                foreach (string st in AllStances)
+                {
+                    int head = CoverBetween(eye, Head(cx, cz, st, Sign)), chest = CoverBetween(eye, Chest(cx, cz, st, Sign));
+                    float score = place + (head > 0 ? 2f : 0f) + (chest > 0 ? 2f : 0f);
+                    if (head == 2) score += brain.Armour;
+                    if (chest == 2) score += brain.Armour;
+                    if (chest > 0)
+                    {
+                        Vector3 c = Chest(cx, cz, st, Sign);
+                        if (Blocked(eye, c + Vector3.left * 0.25f) && Blocked(eye, c + Vector3.right * 0.25f)) score += 1f;
+                    }
+                    if (st == Stances.Prone) score -= 0.5f;     // safe but slow to leave
+                    else if (st == Stances.Standing) score += 0.2f;
+                    score += Rand(0f, brain.CoverError);
+                    if (score <= best) continue;
+                    best = score;
+                    targetX = cx;
+                    targetZ = cz;
+                    stance = st;
+                }
             }
         }
 
-        float NearBarrelPenalty(float cx)
+        static readonly string[] AllStances = { Stances.Standing, Stances.Crouching, Stances.Prone };
+
+        /// <summary>Places worth hiding at: behind each piece of cover, close to it and a few steps back, off-centre too.</summary>
+        static List<Vector2> Spots(int side, MatchObstacles o)
+        {
+            var list = new List<Vector2>();
+            float back = side == 0 ? -1f : 1f;
+            void Behind(float cx, float cz, float width, float depth)
+            {
+                for (int k = -1; k <= 1; k++)
+                {
+                    float at = cx + k * Mathf.Max(0f, width * 0.5f - 0.35f);
+                    list.Add(new Vector2(at, cz + back * (depth * 0.5f + 0.5f)));
+                    list.Add(new Vector2(at * 1.05f, cz + back * (depth * 0.5f + 1.6f)));
+                }
+            }
+            foreach (var w in o.Walls) if (w.Side == side) Behind(w.X, w.Z, w.Width, w.Thickness);
+            foreach (var p in o.Props)
+                if (p.Side == side && !p.Broken) Behind(p.X, p.Z, ArenaLayouts.PropKinds[p.Kind].Width, ArenaLayouts.PropKinds[p.Kind].Depth);
+            return list;
+        }
+
+        float NearBarrelPenalty(float cx, float cz)
         {
             float p = 0f;
             foreach (var b in last.Barrels)
             {
                 if (b.Exploded) continue;
-                float dx = b.X - cx, dz = b.Z - MyZ;
-                if (dx * dx + dz * dz < b.BlastRadius * b.BlastRadius) p += 1.5f;
+                float d = new Vector2(b.X - cx, b.Z - cz).magnitude;
+                if (d < cfg.BarrelHurtRadius) p += 2.2f * (1f - d / cfg.BarrelHurtRadius);
             }
             return p;
         }
@@ -222,15 +294,24 @@ namespace SniperDuel.Bot
             if (dodgeIn > 0f && (dodgeIn -= dt) <= 0f)
             {
                 peeking = false;
-                ChooseCover(dodgeX, cfg.FragRadius + 0.3f);
+                ChooseCover(dodgeFrom, cfg.FragRadius + 0.3f);
             }
             else if (dodgeIn <= 0f && (last.State == MatchStates.AimingShootingPhase || last.State == MatchStates.ResolveShot)) UpdateUnderFire(dt);
 
-            x = Mathf.MoveTowards(x, targetX, 3.6f * dt);
+            // Walks at the same speed as a player, around cover, and lies down only once it is there.
+            float tx = targetX, tz = targetZ;
+            MoveRules.Detour(cfg, MySide, x, z, ref tx, ref tz, obstacles.Walls, obstacles.Props, obstacles.Barrels);
+            bool far = Vector2.Distance(new Vector2(x, z), new Vector2(targetX, targetZ)) > 0.6f;
+            string gait = far && last.State == MatchStates.HidingPhase ? Stances.Standing : far && stance == Stances.Prone ? Stances.Crouching : stance;
+            var next = Vector2.MoveTowards(new Vector2(x, z), new Vector2(tx, tz), MoveRules.Speed(gait) * dt);
+            x = next.x;
+            z = next.y;
+            MoveRules.Resolve(cfg, MySide, ref x, ref z, obstacles.Walls, obstacles.Props, obstacles.Barrels);
+            shownStance = peeking ? Stances.Standing : gait;
             moveTimer -= dt;
             if (moveTimer > 0f) return;
             moveTimer = 0.1f;
-            link.Send(OpCodes.PlayerMove, new PlayerMoveMsg { X = Mathf.Round(x * 100f) / 100f, Z = MyZ, Stance = Crouching ? Stances.Crouching : Stances.Standing });
+            link.Send(OpCodes.PlayerMove, new PlayerMoveMsg { X = Mathf.Round(x * 100f) / 100f, Z = Mathf.Round(z * 100f) / 100f, Stance = shownStance });
         }
 
         /// <summary>Leave a spot when it has been shot open, when the laser rests on it, or simply after a while.</summary>
@@ -244,15 +325,14 @@ namespace SniperDuel.Bot
             }
 
             checkTimer -= dt;
-            if (checkTimer <= 0f && Mathf.Abs(x - targetX) < 0.05f && !peeking)
+            if (checkTimer <= 0f && Vector2.Distance(new Vector2(x, z), new Vector2(targetX, targetZ)) < 0.08f && !peeking)
             {
                 checkTimer = 0.15f;
                 Vector3 eye = ShooterEye();
-                bool open = !Blocked(eye, new Vector3(x, ChestY(crouch), MyZ)) || !Blocked(eye, new Vector3(x, HeadY(crouch), MyZ));
+                Vector3 chest = Chest(x, z, stance, Sign);
+                bool open = !Blocked(eye, chest) || !Blocked(eye, Head(x, z, stance, Sign));
                 exposedFor = open ? exposedFor + 0.15f : 0f;
-                bool laser = false;
-                if (threatAge < 0.3f && Mathf.Abs(threatDir.z) > 0.1f)
-                    laser = Mathf.Abs(threatEye.x + threatDir.x * (MyZ - threatEye.z) / threatDir.z - x) < 0.35f;
+                bool laser = threatAge < 0.3f && Vector3.Cross(threatDir.normalized, chest - threatEye).magnitude < 0.5f;
                 laserFor = laser ? laserFor + 0.15f : 0f;
             }
 
@@ -262,7 +342,7 @@ namespace SniperDuel.Bot
             if (!found && relocateTimer > 0f) return;
             // One decision per scare: go now, or trust the cover for the next few seconds. Without the pause every
             // bot would slip away before each shot and duels would never end.
-            if (!found || Chance(brain.Dodge)) ChooseCover(found ? x : (float?)null);
+            if (!found || Chance(brain.Dodge)) ChooseCover(found ? new Vector2(x, z) : (Vector2?)null);
             checkTimer = found ? Rand(2.5f, 4.5f) : 0f;
             exposedFor = laserFor = 0f;
             settleTimer = 99f;
@@ -288,68 +368,130 @@ namespace SniperDuel.Bot
             waitingResult = false;
             aimDir = Vector3.forward * Sign;
             aimTarget = null;
-            blindShots = 0;
-            seenFor = 0f;
-            // The turn opens with one look at the enemy, exactly like the player's scope does.
-            seenX = realX + Rand(-1f, 1f) * brain.MemoryError;
-            seenCrouch = realCrouch;
+            seenFor = steadyFor = heardRadius = 0f;
+            tried.Clear();
+            ears.NewTurn();
+            GuessAgain();
             swayTime = Rand(0f, 100f);
             gadgetTimer = mine != null && mine.Frags > 0 && Chance(brain.Frag) ? Rand(0.8f, 4f) : -1f;
         }
 
         void Look(Vector3 eye, float dt)
         {
-            bool visible = !smoked && (!Blocked(eye, new Vector3(realX, ChestY(realCrouch), EnemyZ)) || !Blocked(eye, new Vector3(realX, HeadY(realCrouch), EnemyZ)));
+            bool visible = !smoked && (!Blocked(eye, Chest(real.x, real.y, realStance, -Sign)) || !Blocked(eye, Head(real.x, real.y, realStance, -Sign)));
             seenFor = visible ? seenFor + dt : 0f;
+            if (!smoked && ears.Listen(dt, real.x, real.y, realStance, out var ping) && seenFor < brain.Reaction)
+            {
+                heard = new Vector2(ping.X, ping.Z);
+                heardRadius = ping.Radius;
+                tried.Clear();
+                GuessAgain();
+                thinkTimer = Mathf.Max(thinkTimer, brain.Reaction + 0.4f);
+            }
             if (seenFor < brain.Reaction) return;
-            blindShots = 0;
-            seenCrouch = realCrouch;
-            seenX = Mathf.MoveTowards(seenX, realX, 6f * dt); // follows with a small lag
+            heardRadius = 0f;
+            seenStance = realStance;
+            seen = Vector2.MoveTowards(seen, real, 7f * dt); // follows with a small lag
         }
 
-        /// <summary>Two shots into cover found nothing: assume the enemy moved along it.</summary>
+        /// <summary>Nobody in sight: suspect a piece of cover, big ones first, and not one it already shot through.</summary>
         void GuessAgain()
         {
-            blindShots = 0;
-            seenX = Mathf.Clamp(seenX + (Chance(0.5f) ? 1f : -1f) * Rand(0.8f, 2.4f), -cfg.LaneHalfWidth + 0.3f, cfg.LaneHalfWidth - 0.3f);
+            aimTarget = null;
+            if (heardRadius > 0f)
+            {
+                // Search the circle, skipping what it already shot at. Weak bots search it sloppily.
+                float wide = heardRadius * (0.75f + brain.MemoryError * 0.6f);
+                Vector2 choice = heard;
+                float far = -1f;
+                for (int i = 0; i < 5; i++)
+                {
+                    var p = heard + new Vector2(Rand(-wide, wide), Rand(-0.5f, 0.5f) * wide);
+                    float gap = 9f;
+                    foreach (var old in tried) gap = Mathf.Min(gap, Mathf.Abs(old.x - p.x));
+                    if (gap <= far) continue;
+                    far = gap;
+                    choice = p;
+                }
+                seen = choice;
+                seenStance = Chance(0.45f) ? Stances.Crouching : Chance(0.55f) ? Stances.Standing : Stances.Prone;
+                tried.Add(choice);
+                return;
+            }
+            float best = float.MinValue;
+            Vector2 pick = new Vector2(Rand(-3f, 3f), Sign * cfg.SideZ);
+            void Consider(float cx, float cz, float width, float height, bool heavy)
+            {
+                var at = new Vector2(cx + Rand(-0.35f, 0.35f) * width, cz + Sign * Rand(0.6f, 1.2f));
+                float score = width * 0.5f + height * 0.6f + Rand(0f, 2.4f) - (heavy ? 1.2f : 0f);
+                foreach (var old in tried) if (Vector2.Distance(old, at) < 1.1f) score -= 1.5f;
+                if (score <= best) return;
+                best = score;
+                pick = at;
+                seenStance = height > 1.9f || Chance(0.3f) ? Stances.Standing : Stances.Crouching;
+            }
+            foreach (var w in obstacles.Walls) if (w.Side != MySide) Consider(w.X, w.Z, w.Width, w.Height, false);
+            foreach (var p in obstacles.Props)
+            {
+                if (p.Side == MySide || p.Broken) continue;
+                var k = ArenaLayouts.PropKinds[p.Kind];
+                Consider(p.X, p.Z, k.Width, k.Height, k.Heavy);
+            }
+            seen = pick;
+            tried.Add(pick);
         }
 
         void UpdateShooter(float dt)
         {
             Vector3 eye = new Vector3(x, 1.6f, MyFiringZ);
             Look(eye, dt);
-            if (aimTarget == null || Mathf.Abs(aimTargetX - seenX) > 0.12f)
+            if (aimTarget == null || Vector2.Distance(aimedAt, seen) > 0.12f)
             {
+                if (aimTarget == null)
+                {
+                    // How far off this shot is held. It is part of the aim, so the laser shows it honestly.
+                    float spread = brain.Spread * (smoked ? 1.8f : 1f) * 0.5f;
+                    aimError = new Vector2(Rand(-spread, spread) * 0.6f, Rand(-spread, spread));
+                }
                 aimTarget = ChooseAimPoint(eye);
-                aimTargetX = seenX;
+                aimedAt = seen;
             }
-            Vector3 wanted = (aimTarget.Value - eye).normalized;
+            Vector3 straight = (aimTarget.Value - eye).normalized;
             swayTime += dt;
-            Vector3 swayed = Quaternion.Euler((Mathf.PerlinNoise(swayTime, 3f) - 0.5f) * brain.Spread, (Mathf.PerlinNoise(7f, swayTime) - 0.5f) * brain.Spread, 0f) * wanted;
+            // The hand gets calm just before the shot.
+            float sway = brain.Spread * (thinkTimer > 0.35f ? 1f : 0f);
+            Vector3 wanted = Quaternion.Euler(aimError.x + (Mathf.PerlinNoise(swayTime, 3f) - 0.5f) * sway, aimError.y + (Mathf.PerlinNoise(7f, swayTime) - 0.5f) * sway, 0f) * straight;
             // Fast across the street, slower for the last bit, like a thumb on glass.
-            float angle = Vector3.Angle(aimDir, swayed);
-            aimDir = Vector3.RotateTowards(aimDir, swayed, Mathf.Clamp(angle * 2.5f, 3f, brain.TurnSpeed) * Mathf.Deg2Rad * dt, 0f);
+            float angle = Vector3.Angle(aimDir, wanted);
+            float turn = Mathf.Clamp(angle * 4f, 1.5f, brain.TurnSpeed) * dt;
+            // RotateTowards does nothing for the last quarter of a degree, so blend that part.
+            aimDir = (angle > 1f ? Vector3.RotateTowards(aimDir, wanted, turn * Mathf.Deg2Rad, 0f) : Vector3.Lerp(aimDir, wanted, turn / Mathf.Max(angle, 0.001f))).normalized;
 
             aimSendTimer -= dt;
-            if (aimSendTimer <= 0f)
-            {
-                aimSendTimer = 1f / 12f;
-                link.Send(OpCodes.AimUpdate, new AimUpdateMsg { Origin = ShotCaster.V(eye), Dir = ShotCaster.V(aimDir) });
-            }
+            if (aimSendTimer <= 0f) SendAim(eye);
 
             if (gadgetTimer > 0f && (gadgetTimer -= dt) <= 0f)
-                link.Send(OpCodes.UseGadget, new UseGadgetMsg { Gadget = Gadgets.Frag, X = seenX + Rand(-1f, 1f) * (0.3f + brain.MemoryError) });
+                link.Send(OpCodes.UseGadget, new UseGadgetMsg { Gadget = Gadgets.Frag, X = seen.x + Rand(-1f, 1f) * (0.3f + brain.MemoryError), Z = seen.y });
 
             if (waitingResult || last.ShotsLeft <= 0) return;
             thinkTimer -= dt;
             // Don't let the clock run out with bullets left.
             bool hurry = last.Timer > 0f && turnClock > cfg.AimingSeconds - 2.5f;
-            if ((thinkTimer > 0f && !hurry) || Vector3.Angle(aimDir, wanted) > 1.5f) return;
+            if (hurry) thinkTimer = Mathf.Min(thinkTimer, 0.3f);
+            steadyFor = Vector3.Angle(aimDir, wanted) < 0.12f ? steadyFor + dt : 0f;
+            if (thinkTimer > 0f || steadyFor < 0.25f) return;
 
-            float spread = brain.Spread * (smoked ? 1.8f : 1f) * 0.5f;
-            Vector3 dir = Quaternion.AngleAxis(Rand(-spread, spread), Vector3.up) * Quaternion.AngleAxis(Rand(-spread, spread) * 0.6f, Vector3.right) * wanted;
+            // The bullet leaves exactly along the laser everybody can see.
             waitingResult = true;
-            link.Send(OpCodes.ShotFired, ShotCaster.Trace(eye, dir, me, out Vector3 _));
+            steadyFor = 0f;
+            SendAim(eye);
+            link.Send(OpCodes.ShotFired, ShotCaster.Trace(eye, aimDir, me, out Vector3 _));
+        }
+
+        void SendAim(Vector3 eye)
+        {
+            aimSendTimer = 1f / 12f;
+            link.Send(OpCodes.AimUpdate, new AimUpdateMsg { Origin = ShotCaster.V(eye), Dir = ShotCaster.V5(aimDir) });
         }
 
         float turnClock;
@@ -361,20 +503,19 @@ namespace SniperDuel.Bot
 
         Vector3 ChooseAimPoint(Vector3 eye)
         {
-            var head = new Vector3(seenX, HeadY(seenCrouch), EnemyZ);
-            var chest = new Vector3(seenX, ChestY(seenCrouch), EnemyZ);
-            bool headOpen = !Blocked(eye, head), chestOpen = !Blocked(eye, chest);
-            if (headOpen && (!chestOpen || Chance(brain.HeadShots))) return head;
-            if (chestOpen) return chest;
-
-            // Hidden: a barrel close by is the best option, otherwise open the cover where they should be.
+            Vector3 head = Head(seen.x, seen.y, seenStance, -Sign), chest = Chest(seen.x, seen.y, seenStance, -Sign);
+            if (seenFor > 0f)
+            {
+                bool headOpen = !Blocked(eye, head), chestOpen = !Blocked(eye, chest);
+                if (headOpen && (!chestOpen || Chance(brain.HeadShots))) return head;
+                return chest; // through the cover if need be
+            }
+            // Nobody in sight: a barrel next to the suspected spot is worth more than a blind shot.
             foreach (var b in last.Barrels)
             {
-                if (b.Exploded) continue;
-                float dx = b.X - seenX, dz = b.Z - EnemyZ;
-                if (dx * dx + dz * dz > b.BlastRadius * b.BlastRadius * 0.8f) continue;
+                if (b.Exploded || new Vector2(b.X - seen.x, b.Z - seen.y).magnitude > cfg.BarrelHurtRadius * 0.5f) continue;
                 var at = new Vector3(b.X, b.Y, b.Z);
-                if (Chance(brain.Barrels) && !Blocked(eye, at + (eye - at).normalized * 0.45f)) return at;
+                if (Chance(brain.Barrels * 0.6f) && CoverBetween(eye, at + (eye - at).normalized * 0.45f) < 2) return at;
             }
             return chest;
         }

@@ -116,15 +116,16 @@ class Harness {
     get shooter() { return this.state.players[this.state.shooterId]; }
     get defender() { return this.state.players[this.state.defenderId]; }
     /** Sends and processes a gadget request, returns the first GADGET_EVENT it caused. */
-    gadget(user, gadget, x) {
+    gadget(user, gadget, x, z = 17) {
         const from = this.sent.length;
-        this.send(user.userId, OP.USE_GADGET, { gadget, x });
+        this.send(user.userId, OP.USE_GADGET, { gadget, x, z: this.defender && this.defender.side === 0 ? -z : z });
         this.step();
         return this.sent.slice(from).find(s => s.op === OP.GADGET_EVENT);
     }
-    move(x, stance = 'STAND') { this.send(this.defender.userId, OP.PLAYER_MOVE, { x, stance }); this.step(); }
+    /** `z` is the distance from the middle of the arena; 17 is open floor in every arena. */
+    move(x, stance = 'STAND', z = 17) { const d = this.defender; this.send(d.userId, OP.PLAYER_MOVE, { x, z: d.side === 0 ? -z : z, stance }); this.step(); }
     shoot(payload) { this.send(this.shooter.userId, OP.SHOT_FIRED, payload); this.step(); return this.last(OP.SHOT_RESULT).data; }
-    shootDefender(hitType) { const d = this.defender; return this.shoot({ hitType, targetId: d.userId, worldHit: [d.x, 1.2, sideZ(d.side)] }); }
+    shootDefender(hitType) { const d = this.defender; return this.shoot(hitOn(d, hitType)); }
 }
 
 /** A PvP match with both players in, advanced to the first aiming phase. */
@@ -135,7 +136,11 @@ function duel(params, phase = AIMING) {
     return h;
 }
 
-function sideZ(side) { return side === 0 ? -16 : 16; }
+function sideZ(side) { return side === 0 ? -14.5 : 14.5; }
+const wallShot = (id, at) => ({ hitType: 'MISS', pierced: [{ kind: 'WALL', id, localHit: at }] });
+const propShot = (id) => ({ hitType: 'MISS', pierced: [{ kind: 'PROP', id }] });
+/** Aims the coming hit at where the player really is. */
+const hitOn = (p, hitType, pierced) => ({ hitType, targetId: p.userId, worldHit: [p.x, 1.2, p.z], pierced });
 
 let passed = 0;
 function test(name, fn) {
@@ -172,7 +177,7 @@ test('InitModule registers match, hooks and RPCs', () => {
     };
     mod.InitModule({ node: 'n' }, logger, mockNk(), init);
     assert.strictEqual(reg.match, 'sniper_duel');
-    for (const id of ['create_bot_match', 'get_profile', 'equip_loadout', 'buy_weapon', 'upgrade_weapon', 'buy_hero', 'buy_skin', 'claim_daily', 'claim_mission', 'set_name', 'get_leaderboard']) assert(reg.rpcs.includes(id), id);
+    for (const id of ['create_bot_match', 'get_profile', 'equip_loadout', 'buy_weapon', 'upgrade_weapon', 'buy_hero', 'buy_skin', 'claim_daily', 'claim_mission', 'set_name', 'get_leaderboard', 'buy_outfit', 'wear_outfit', 'set_profile']) assert(reg.rpcs.includes(id), id);
 });
 
 test('PvP: invite-only join, full sync, phases, damage and KO', () => {
@@ -181,7 +186,7 @@ test('PvP: invite-only join, full sync, phases, damage and KO', () => {
     h.join('u1'); h.join('u2');
     const fulls = h.of(OP.STATE_SYNC).filter(s => s.data.full);
     assert.strictEqual(fulls.length, 2);
-    assert(fulls[0].data.walls.length === 4 && fulls[0].data.barrels.length === 4 && fulls[0].data.props.length === 4);
+    assert(fulls[0].data.walls.length === 4 && fulls[0].data.barrels.length === 4 && fulls[0].data.props.length === 6);
     same(fulls[0].data.props[0], { propId: 'p0_0', kind: 'sandbags', side: 0, x: 2.3, z: -13.2, yaw: 0, hp: 120, maxHp: 120, broken: false });
     assert(h.of(OP.STATE_SYNC).filter(s => !s.data.full).every(s => s.data.props === undefined), 'props only in the full sync');
     assert(h.until(() => h.state.phase === 'AIMING_SHOOTING_PHASE'), 'reaches aiming');
@@ -191,13 +196,13 @@ test('PvP: invite-only join, full sync, phases, damage and KO', () => {
     let guard = 0;
     while (h.state.phase !== 'MATCH_END' && guard++ < 50) {
         if (h.state.phase === 'AIMING_SHOOTING_PHASE' && h.state.shooterId === shooter)
-            h.send(shooter, OP.SHOT_FIRED, { hitType: 'HEAD', targetId: defender.userId, worldHit: [defender.x, 1.6, sideZ(defender.side)] });
+            h.send(shooter, OP.SHOT_FIRED, hitOn(defender, 'HEAD'));
         h.step(10);
     }
     const over = h.last(OP.MATCH_OVER);
     assert(over, 'match over sent');
     assert.strictEqual(over.data.winnerId, shooter);
-    // Two headshots (60 each) win the match: 100 base + 2 * 5.
+    // One hit ends a turn, so it took two turns. Two headshots (60 each) win the match: 100 base + 2 * 5.
     same(over.data.rewards[shooter], { coins: 110, gems: 0, trophies: 30, streak: 1, stats: { shots: 2, hits: 2, headshots: 2, damage: 100, coverBroken: 0 } });
     same(over.data.rewards[defender.userId].stats, NO_STATS);
     assert.strictEqual(h.nk.wallets[shooter].coins, 110);
@@ -224,7 +229,7 @@ test('Wall impacts use server radius; barrels explode once and carve walls', () 
     h.join('u1'); h.join('u2');
     h.until(() => h.state.phase === 'AIMING_SHOOTING_PHASE');
     const s = h.state.shooterId;
-    h.send(s, OP.SHOT_FIRED, { hitType: 'WALL', wallId: 'w0_tall_l', localHit: [1.2, 1.0] });
+    h.send(s, OP.SHOT_FIRED, wallShot('w0_tall_l', [1.2, 1.0]));
     h.step();
     const impact = h.last(OP.WALL_IMPACT).data;
     assert.strictEqual(impact.radius, 0.25);
@@ -286,7 +291,7 @@ test('Bot match: bot hides, aims, fires via BOT_SHOT and accepts the report', ()
             sawBotShot = true;
             assert(shot.to.length === 1 && shot.to[0] === 'u1', 'BOT_SHOT goes only to the human');
             const me = h.state.players.u1;
-            h.send('u1', OP.BOT_SHOT_REPORT, { hitType: 'BODY', targetId: 'u1', worldHit: [me.x, 1.2, sideZ(me.side)], origin: shot.data.origin, dir: shot.data.dir });
+            h.send('u1', OP.BOT_SHOT_REPORT, Object.assign(hitOn(me, 'BODY'), { origin: shot.data.origin, dir: shot.data.dir }));
         }
         if (h.state.shooterId === 'u1' && h.state.phase === 'AIMING_SHOOTING_PHASE') sawHumanTurn = true;
     }
@@ -318,12 +323,12 @@ test('Meta RPCs: starter grant, buy, upgrade, equip', () => {
 
 test('Arenas: every layout is mirrored and random creation uses all of them', () => {
     const seen = {};
-    for (let i = 0; i < 200; i++) seen[new Harness(mod, { arenaId: undefined }).state.arenaId] = true;
-    same(Object.keys(seen).sort(), ['dusk', 'rooftop', 'sunset']);
+    for (let i = 0; i < 200; i++) seen[new Harness(mod, { arenaId: undefined, trophies: 650 }).state.arenaId] = true;
+    same(Object.keys(seen).sort(), ['desert', 'harbor', 'jungle', 'neon', 'rooftop', 'snow']);
     const expected = {
-        rooftop: { walls: ['tall_l', 'mid_c'], props: ['sandbags', 'crate'] },
-        sunset: { walls: ['tall_r', 'low_l'], props: ['airunit', 'crate'] },
-        dusk: { walls: ['mid_l', 'mid_r'], props: ['barrier', 'sandbags'] },
+        rooftop: { walls: ['tall_l', 'mid_c'], props: ['sandbags', 'crate', 'plate'] },
+        harbor: { walls: ['tall_r', 'low_l'], props: ['crate', 'crate', 'bunker'] },
+        neon: { walls: ['mid_l', 'mid_r'], props: ['airunit', 'barrier', 'plate'] },
     };
     for (const id in expected) {
         const s = new Harness(mod, { arenaId: id }).state;
@@ -342,7 +347,7 @@ test('Frag: announced at once, damages by distance, is dodged by moving away', (
     let h = duel();
     h.move(1);
     const used = h.gadget(h.shooter, 'FRAG', 2);
-    same(used.data, { userId: h.shooter.userId, gadget: 'FRAG', stage: 'USED', x: 2, z: sideZ(h.defender.side), seconds: 1.4, playerDamages: [], hp: 100 });
+    same(used.data, { userId: h.shooter.userId, gadget: 'FRAG', stage: 'USED', x: 2, z: h.defender.z, seconds: 1.4, playerDamages: [], hp: 100 });
     assert.strictEqual(used.to.length, 2, 'both players see the landing point');
     assert.strictEqual(h.shooter.frags, 0);
     assert.strictEqual(h.state.shotsLeft, 3, 'costs no shot');
@@ -367,7 +372,7 @@ test('Frag: announced at once, damages by distance, is dodged by moving away', (
     h.move(5);
     assert.strictEqual(h.gadget(h.shooter, 'FRAG', 99).data.x, 5, 'clamped to the lane');
     h.move(2.45);
-    h.step(15);
+    h.step(14);
     assert.strictEqual(h.defender.hp, 95, 'at least 5 damage at the edge');
 });
 
@@ -488,17 +493,17 @@ test('Gadgets: wrong role, wrong phase, no charge and unknown ids are denied for
 test('Props take weapon damage, break once, and invalid or broken props are a miss', () => {
     const h = duel();
     h.state.shotsLeft = 9;
-    const shootProp = (propId) => { h.until(() => h.state.phase === AIMING); return h.shoot({ hitType: 'PROP', propId }); };
+    const shootProp = (propId) => { h.until(() => h.state.phase === AIMING); return h.shoot(propShot(propId)); };
     let r = shootProp('p0_1');
-    assert.strictEqual(r.hitType, 'PROP');
-    assert.strictEqual(r.propId, 'p0_1');
-    same(h.last(OP.PROP_STATE).data, { propId: 'p0_1', hp: 30, broken: false });
+    assert.strictEqual(r.hitType, 'MISS', 'it went through and hit nobody');
+    assert.strictEqual(r.pierced[0].id, 'p0_1');
+    same(h.last(OP.PROP_STATE).data, { propId: 'p0_1', hp: 20, broken: false });
     shootProp('p0_1');
     same(h.last(OP.PROP_STATE).data, { propId: 'p0_1', hp: 0, broken: true });
     assert.strictEqual(h.shooter.stats.coverBroken, 1);
-    assert.strictEqual(shootProp('p0_1').hitType, 'MISS', 'already broken');
-    assert.strictEqual(shootProp('p0_9').hitType, 'MISS', 'unknown');
-    assert.strictEqual(shootProp(undefined).hitType, 'MISS', 'missing id');
+    assert.strictEqual(shootProp('p0_1').pierced.length, 0, 'already broken');
+    assert.strictEqual(shootProp('p0_9').pierced.length, 0, 'unknown');
+    assert.strictEqual(shootProp(undefined).pierced.length, 0, 'missing id');
     assert.strictEqual(h.of(OP.PROP_STATE).length, 2);
     assert.strictEqual(h.shooter.stats.damage, 0, 'props are not player damage');
     assert.strictEqual(h.shooter.stats.hits, 0);
@@ -509,6 +514,7 @@ test('Props take weapon damage, break once, and invalid or broken props are a mi
 
 test('Barrels damage props by horizontal distance and count as broken cover', () => {
     const h = duel();
+    h.move(h.defender.side === 0 ? -5 : 5, 'STAND', 17.5);   // clear of both blasts, or a hit would end the turn
     h.shoot({ hitType: 'BARREL', barrelId: 'b0_0' });   // 1.1,-12.4 vs sandbags 2.3,-13.2
     const d = Math.hypot(1.2, 0.8);
     same(h.of(OP.PROP_STATE).map(s => s.data), [{ propId: 'p0_0', hp: 120 - Math.round(110 * (1 - d / 2.6)), broken: false }]);
@@ -522,17 +528,16 @@ test('Barrels damage props by horizontal distance and count as broken cover', ()
 
 test('Sudden death multiplies shots, frags and prop damage from round 9, not barrels', () => {
     const at = (round) => { const h = duel(); h.state.round = round; return h; };
-    assert.strictEqual(at(8).shootDefender('BODY').damageDealt, 30);
+    assert.strictEqual(at(8).shootDefender('BODY').damageDealt, 40);
     const h = at(9);
-    assert.strictEqual(h.shootDefender('BODY').damageDealt, 45);
-    h.until(() => h.state.phase === AIMING);
+    assert.strictEqual(h.shootDefender('BODY').damageDealt, 60);
     assert.strictEqual(h.last(OP.STATE_SYNC).data.suddenDeath, true);
-    assert.strictEqual(at(9).shootDefender('HEAD').damageDealt, 90);
+    assert.strictEqual(at(9).shootDefender('HEAD').damageDealt, 120);
     assert.strictEqual(duel().last(OP.STATE_SYNC).data.suddenDeath, false);
 
     const p = at(9);
-    p.shoot({ hitType: 'PROP', propId: 'p0_0' });
-    assert.strictEqual(p.last(OP.PROP_STATE).data.hp, 75);
+    p.shoot(propShot('p0_0'));
+    assert.strictEqual(p.last(OP.PROP_STATE).data.hp, 60);
     const f = at(9);
     f.move(0);
     f.gadget(f.shooter, 'FRAG', 0);
@@ -546,8 +551,8 @@ test('Sudden death multiplies shots, frags and prop damage from round 9, not bar
 test('Bot: props are cover until broken, low ones need a crouch', () => {
     const h = new Harness(mod, { bot: true, humanId: 'u1' });
     const near = (x) => mod.botCoverSpots(h.state, 0).filter(s => Math.abs(s.x - x) < 0.5);
-    assert(near(4.3).length === 3 && near(4.3).every(s => s.crouch), 'crouch behind the crate');
-    assert(near(-2.8).every(s => !s.crouch), 'stand behind the tall wall');
+    assert(near(4.3).length >= 3 && near(4.3).every(s => s.crouch), 'crouch behind the crate');
+    assert(near(-2.8).length >= 1 && near(-2.8).every(s => !s.crouch), 'stand behind the tall wall');
     h.state.props.find(p => p.propId === 'p0_1').broken = true;
     assert.strictEqual(near(4.3).length, 0);
 });
@@ -595,7 +600,7 @@ test('Bot: smoke hides the target from it and widens its spread', () => {
         sandboxMath.random = () => 0.999;    // widest spread, body shot, no barrel
         try { h.until(() => h.of(OP.BOT_SHOT).length > shots, 100); } finally { sandboxMath.random = realRandom; }
         const s = h.last(OP.BOT_SHOT).data;
-        const reach = (sideZ(h.defender.side) - s.origin[2]) / s.dir[2];
+        const reach = (h.state.shownZ - s.origin[2]) / s.dir[2];
         return s.origin[0] + s.dir[0] * reach;    // where it crosses the defender's line; the last seen x is 0
     };
     const clear = Math.abs(offset(false)), smoked = Math.abs(offset(true));
@@ -789,6 +794,119 @@ test('get_leaderboard returns the top 50 and the own entry', () => {
     reward(nk, true);
     same(rpc(nk, 'rpcGetLeaderboard', { board: 'weekly_wins' }).own, { rank: 1, userId: 'p1', displayName: 'p1', score: 1 });
     assert.throws(() => rpc(nk, 'rpcGetLeaderboard', { board: 'nope' }), fails('unknown board'));
+});
+
+test('A bullet goes through walls and props, breaks them, loses damage and still hits', () => {
+    const h = duel();
+    const side = h.defender.side;
+    const r = h.shoot(hitOn(h.defender, 'BODY', [{ kind: 'WALL', id: 'w' + side + '_tall_l', localHit: [1, 1] }, { kind: 'PROP', id: 'p' + side + '_0' }]));
+    assert.strictEqual(r.hitType, 'BODY');
+    assert.strictEqual(r.damageDealt, Math.round(40 * 0.75 * 0.75));
+    assert.strictEqual(r.pierced.length, 2);
+    assert.strictEqual(h.of(OP.WALL_IMPACT).length, 1, 'the wall is carved');
+    assert.strictEqual(h.last(OP.PROP_STATE).data.hp, 80, 'the sandbags are damaged');
+    const g = duel();
+    const many = g.shoot(hitOn(g.defender, 'BODY', Array(20).fill({ kind: 'COVER' })));
+    assert.strictEqual(many.pierced.length, 8, 'capped');
+    assert.strictEqual(many.damageDealt, 16, 'never below the floor');
+});
+
+test('Armoured cover stops every bullet until it breaks', () => {
+    const h = duel();
+    const plate = 'p' + h.defender.side + '_2';
+    let r = h.shoot(hitOn(h.defender, 'HEAD', [{ kind: 'PROP', id: plate }]));    // a tampered client claims it went through
+    same([r.hitType, r.propId, r.damageDealt === undefined], ['BLOCKED', plate, true]);
+    assert.strictEqual(h.defender.hp, 100);
+    assert.strictEqual(h.last(OP.PROP_STATE).data.hp, 90);
+    h.state.props.find(p => p.propId === plate).hp = 10;
+    h.until(() => h.state.phase === AIMING);
+    assert.strictEqual(h.shoot({ hitType: 'BLOCKED', propId: plate }).hitType, 'BLOCKED');
+    assert(h.last(OP.PROP_STATE).data.broken);
+    h.until(() => h.state.phase === AIMING);
+    assert.strictEqual(h.shoot({ hitType: 'BLOCKED', propId: 'p0_0' }).hitType, 'MISS', 'sandbags are not armour');
+});
+
+test('One hit ends the turn: roles swap and nothing else can hurt that player', () => {
+    const h = duel();
+    const shooter = h.state.shooterId, victim = h.defender;
+    const z = victim.z;
+    h.gadget(h.shooter, 'FRAG', victim.x, Math.abs(z));
+    assert.strictEqual(h.shootDefender('BODY').turnOver, true);
+    assert.strictEqual(victim.hp, 60);
+    assert.strictEqual(h.state.shotsLeft, 0);
+    assert.strictEqual(h.shoot({ hitType: 'MISS' }).reason, 'wrong_phase');
+    h.step(15);
+    assert.strictEqual(h.last(OP.GADGET_EVENT).data.stage, 'DETONATED');
+    assert.strictEqual(victim.hp, 60, 'the grenade in the air does nothing more');
+    h.until(() => h.state.phase === HIDING);
+    assert.strictEqual(h.state.shooterId, victim.userId);
+    assert.strictEqual(h.state.defenderId, shooter);
+    assert.strictEqual(h.state.turnHit, false);
+});
+
+test('A barrel hurts by distance from where the defender really stands, and that ends the turn', () => {
+    const h = duel();
+    const s = h.defender.side, sign = s === 0 ? 1 : -1;      // barrel 0 is at (1.1, -12.4) on side 0
+    h.move(1.1 * sign, 'STAND', 14.4);
+    const d = Math.hypot(h.defender.x - 1.1 * sign, Math.abs(h.defender.z) - 12.4);
+    h.shoot({ hitType: 'BARREL', barrelId: 'b' + s + '_0' });
+    same(h.last(OP.BARREL_EXPLODE).data.playerDamages, [{ userId: h.defender.userId, damage: Math.round(60 * (1 - d / 4.2)), remainingHp: 100 - Math.round(60 * (1 - d / 4.2)) }]);
+    h.step(20);
+    assert.strictEqual(h.state.phase, HIDING);
+
+    const g = duel();
+    g.move(-4.5 * (g.defender.side === 0 ? 1 : -1), 'PRONE', 17.5);
+    g.state.barrels.forEach(b => { if (b.barrelId !== 'b' + g.defender.side + '_0') b.exploded = true; });
+    g.shoot({ hitType: 'BARREL', barrelId: 'b' + g.defender.side + '_0' });
+    same(g.last(OP.BARREL_EXPLODE).data.playerDamages, [], 'far away is safe');
+    assert.strictEqual(g.defender.stance, 'PRONE');
+});
+
+test('The defender walks freely in the zone but not through cover, and the shooter sees the depth', () => {
+    const h = duel();
+    const s = h.defender.side, sign = s === 0 ? 1 : -1;
+    h.move(99, 'CROUCH', 99);
+    same([h.defender.x, Math.abs(h.defender.z), h.defender.stance], [5, 17.5, 'CROUCH']);
+    h.move(0, 'STAND', 2);
+    assert(Math.abs(h.defender.z) >= 11.2);
+    h.move(-2.8 * sign, 'STAND', 13.05);     // inside the tall wall
+    assert(Math.abs(Math.abs(h.defender.z) - 13) >= 0.46, 'pushed out of the wall');
+    h.move(-3, 'STAND', 16);
+    assert.strictEqual(Math.abs(h.lastTo(OP.PLAYER_MOVE, h.state.shooterId).data.z), 16);
+});
+
+test('Rifles differ in bullets per turn', () => {
+    const h = duel({}, HIDING);
+    h.shooter.weaponId = 'rifle_viper'; h.defender.weaponId = 'rifle_breaker';
+    h.until(() => h.state.phase === AIMING);
+    const first = h.state.shotsLeft;
+    h.state.shotsLeft = 1; h.shoot({ hitType: 'MISS' });
+    h.until(() => h.state.phase === AIMING);
+    same([first, h.state.shotsLeft], [3, 2], 'counted when the turn starts');
+});
+
+test('Outfits: bought per hero, worn per hero; profile items must be earned', () => {
+    const nk = mockNk();
+    newPlayer(nk, { coins: 400, gems: 0 });
+    assert.throws(() => rpc(nk, 'rpcBuyOutfit', { outfitId: 'rook:nope' }), fails('unknown outfit'));
+    assert.throws(() => rpc(nk, 'rpcBuyOutfit', { outfitId: 'ace:arctic' }), fails('character not unlocked'));
+    assert.throws(() => rpc(nk, 'rpcWearOutfit', { outfitId: 'rook:arctic' }), fails('outfit not unlocked'));
+    assert.strictEqual(rpc(nk, 'rpcBuyOutfit', { outfitId: 'rook:arctic' }).coins, 0);
+    assert.throws(() => rpc(nk, 'rpcBuyOutfit', { outfitId: 'rook:arctic' }), fails('already owned'));
+    same(rpc(nk, 'rpcWearOutfit', { outfitId: 'rook:arctic' }).outfits, { rook: 'arctic' });
+    const h = new Harness(mod, {});
+    h.nk.storage['u1/player_loadout'] = nk.storage['p1/player_loadout'];
+    h.nk.storage['u1/player_inventory'] = nk.storage['p1/player_inventory'];
+    h.join('u1'); h.join('u2');
+    same(h.last(OP.STATE_SYNC).data.players.map(p => p.outfitId), ['arctic', 'original']);
+    same(rpc(nk, 'rpcWearOutfit', { outfitId: 'rook:original' }).outfits, {});
+
+    assert.throws(() => rpc(nk, 'rpcSetProfile', { frameId: 'gold' }), fails('frame not unlocked'));
+    assert.throws(() => rpc(nk, 'rpcSetProfile', { titleId: 'duelist' }), fails('title not unlocked'));
+    assert.throws(() => rpc(nk, 'rpcSetProfile', { avatarId: 'hero:ace' }), fails('picture not unlocked'));
+    for (let i = 0; i < 10; i++) reward(nk, true, { headshots: 3, shots: 4, hits: 3, damage: 100 });
+    const p = rpc(nk, 'rpcSetProfile', { frameId: 'silver', titleId: 'headhunter', bannerId: 'ember', avatarId: 'photo' });
+    same([p.frameId, p.titleId, p.bannerId, p.avatarId, p.headshots, p.bestStreak], ['silver', 'headhunter', 'ember', 'photo', 30, 10]);
 });
 
 console.log(`${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

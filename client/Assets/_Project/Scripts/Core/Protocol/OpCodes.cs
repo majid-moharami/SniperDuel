@@ -38,10 +38,11 @@ namespace SniperDuel.Protocol
     {
         public const string Body = "BODY";
         public const string Head = "HEAD";
-        public const string Wall = "WALL";
+        public const string Wall = "WALL";       // only inside ShotFiredMsg.Pierced: walls never stop a bullet
         public const string Barrel = "BARREL";
-        public const string Prop = "PROP";     // breakable prop with health
-        public const string Cover = "COVER"; // settled chunk or other static cover: blocks, no damage
+        public const string Prop = "PROP";       // only inside Pierced: a breakable prop the bullet went through
+        public const string Cover = "COVER";     // only inside Pierced: a fallen piece of wall
+        public const string Blocked = "BLOCKED"; // stopped by armoured cover
         public const string Miss = "MISS";
     }
 
@@ -63,5 +64,9 @@ namespace SniperDuel.Protocol
     {
         public const string Standing = "STAND";
         public const string Crouching = "CROUCH";
+        public const string Prone = "PRONE";
+
+        /// <summary>Anything unknown reads as standing.</summary>
+        public static string Clean(string s) => s == Crouching || s == Prone ? s : Standing;
     }
 }

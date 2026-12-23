@@ -40,8 +40,8 @@ namespace SniperDuel.Tests
         void ToAiming() { ToHiding(); Run(cfg.HidingSeconds + 0.1f); Assert.AreEqual(MatchStates.AimingShootingPhase, auth.State); }
         PlayerState Shooter => auth.GetPlayer(auth.ShooterId);
         PlayerState Defender => auth.GetPlayer(auth.DefenderId);
-        void Use(string who, string gadget, float x = 0f) => auth.Handle(who, OpCodes.UseGadget, Wire.ToJson(new UseGadgetMsg { Gadget = gadget, X = x }));
-        void Move(string who, float x, string stance = Stances.Standing) => auth.Handle(who, OpCodes.PlayerMove, Wire.ToJson(new PlayerMoveMsg { X = x, Stance = stance }));
+        void Use(string who, string gadget, float x = 0f, float z = 0f) => auth.Handle(who, OpCodes.UseGadget, Wire.ToJson(new UseGadgetMsg { Gadget = gadget, X = x, Z = z }));
+        void Move(string who, float x, string stance = Stances.Standing) => auth.Handle(who, OpCodes.PlayerMove, Wire.ToJson(new PlayerMoveMsg { X = x, Z = auth.GetPlayer(who).Side == 0 ? -17f : 17f, Stance = stance }));
         void Shoot(ShotFiredMsg m) => auth.Handle(auth.ShooterId, OpCodes.ShotFired, Wire.ToJson(m));
         GadgetEventMsg LastGadget => outbox.Of<GadgetEventMsg>(OpCodes.GadgetEvent).Last();
 
@@ -49,7 +49,7 @@ namespace SniperDuel.Tests
         public void FragHurtsADefenderWhoStaysAndSparesOneWhoIsFar()
         {
             ToAiming();
-            Use(auth.ShooterId, Gadgets.Frag, Defender.X);
+            Use(auth.ShooterId, Gadgets.Frag, Defender.X, Defender.Z);
             Assert.AreEqual(GadgetStages.Used, LastGadget.Stage);
             Assert.AreEqual(0, Shooter.Frags);
             Assert.AreEqual(cfg.MaxHp, Defender.Hp, "nothing happens before the fuse ends");
@@ -88,10 +88,13 @@ namespace SniperDuel.Tests
         public void MedkitHealsButNotAboveMax()
         {
             ToAiming();
-            Shoot(new ShotFiredMsg { HitType = HitTypes.Body, TargetId = auth.DefenderId, WorldHit = new[] { Defender.X, 1.2f, Defender.Side == 0 ? -cfg.SideZ : cfg.SideZ } });
+            string hit = auth.DefenderId;
+            Shoot(new ShotFiredMsg { HitType = HitTypes.Body, TargetId = hit, WorldHit = new[] { Defender.X, 1.2f, Defender.Z } });
             int hurt = Defender.Hp;
             Assert.Less(hurt, cfg.MaxHp);
-            Use(auth.DefenderId, Gadgets.Medkit);
+            // The hit ended the turn; heal the next time this player hides.
+            for (int guard = 0; guard < 900 && (auth.DefenderId != hit || auth.State != MatchStates.HidingPhase || auth.Round < 3); guard++) auth.Tick(0.05f);
+            Use(hit, Gadgets.Medkit);
             Assert.AreEqual(System.Math.Min(cfg.MaxHp, hurt + cfg.MedkitHeal), Defender.Hp);
             Assert.AreEqual(Defender.Hp, LastGadget.Hp);
         }
@@ -109,6 +112,9 @@ namespace SniperDuel.Tests
             Use(defender, "rocket");      // denied: must not leak anything either
             auth.SendFullSync(shooter);
             auth.SendFullSync(defender);
+            Assert.AreEqual(17f, System.Math.Abs(Defender.Z), 0.001f);
+            foreach (var s in outbox.Of<StateSyncMsg>(OpCodes.StateSync, shooter))
+                Assert.AreNotEqual(17f, System.Math.Abs(s.Players.Find(p => p.UserId == defender).Z), "depth is a secret too");
             Assert.IsEmpty(outbox.Of<PlayerMoveMsg>(OpCodes.PlayerMove, shooter), "no live moves through smoke");
             foreach (var s in outbox.Of<StateSyncMsg>(OpCodes.StateSync, shooter))
                 Assert.AreEqual(before, s.Players.Find(p => p.UserId == defender).X, 0.001f);
@@ -128,15 +134,15 @@ namespace SniperDuel.Tests
         }
 
         [Test]
-        public void PropsWearDownBreakOnceAndStopBullets()
+        public void PropsWearDownAndBreakOnce()
         {
             ToAiming();
             var prop = auth.Props.First(p => p.Side == Defender.Side && p.Kind == "crate");
             int shots = 0;
             while (!prop.Broken && shots++ < 12)
             {
-                if (auth.State == MatchStates.AimingShootingPhase && Defender.Side == prop.Side) Shoot(new ShotFiredMsg { HitType = HitTypes.Prop, PropId = prop.PropId });
-                Run(cfg.ResolveMinSeconds + 0.1f);
+                if (auth.State == MatchStates.AimingShootingPhase && Defender.Side == prop.Side) Shoot(new ShotFiredMsg { HitType = HitTypes.Miss, Pierced = new List<PierceMsg> { new PierceMsg { Kind = HitTypes.Prop, Id = prop.PropId } } });
+                Run(0.8f);
                 if (Defender.Side != prop.Side) { Run(cfg.AimingSeconds + cfg.HidingSeconds); }
             }
             Assert.IsTrue(prop.Broken);
@@ -158,6 +164,7 @@ namespace SniperDuel.Tests
                     Assert.IsTrue(props.Any(o => o.Side == 1 && o.X == -p.X && o.Z == -p.Z && o.Kind == p.Kind), id + " " + p.PropId);
                 var ids = walls.Select(w => w.WallId).Concat(props.Select(p => p.PropId)).Concat(barrels.Select(b => b.BarrelId)).ToList();
                 CollectionAssert.AllItemsAreUnique(ids);
+                Assert.IsTrue(props.Any(p => p.Side == 0 && ArenaLayouts.PropKinds[p.Kind].Heavy), "one piece of armoured cover per side");
             }
         }
 
@@ -169,7 +176,7 @@ namespace SniperDuel.Tests
             while (auth.Round < cfg.SuddenDeathRound && guard-- > 0) Run(cfg.AimingSeconds + 1f);
             Assert.IsTrue(auth.SuddenDeath);
             while (auth.State != MatchStates.AimingShootingPhase) Run(0.1f);
-            Shoot(new ShotFiredMsg { HitType = HitTypes.Body, TargetId = auth.DefenderId, WorldHit = new[] { Defender.X, 1.2f, Defender.Side == 0 ? -cfg.SideZ : cfg.SideZ } });
+            Shoot(new ShotFiredMsg { HitType = HitTypes.Body, TargetId = auth.DefenderId, WorldHit = new[] { Defender.X, 1.2f, Defender.Z } });
             int expected = (int)System.Math.Floor(WeaponCatalog.Get("rifle_scout").Damage * cfg.SuddenDeathMultiplier + 0.5);
             Assert.AreEqual(expected, outbox.Of<ShotResultMsg>(OpCodes.ShotResult).Last().DamageDealt);
             Assert.IsTrue(outbox.Of<StateSyncMsg>(OpCodes.StateSync).Last().SuddenDeath);

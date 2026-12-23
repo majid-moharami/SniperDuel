@@ -129,5 +129,37 @@ namespace SniperDuel.Tests
             Assert.AreEqual(p.UnlockedHeroes.Count, back.UnlockedHeroes.Count, "lists must not double up on load");
             Assert.AreEqual(p.Missions.Count, back.Missions.Count);
         }
+
+        [Test]
+        public void OutfitsBelongToOneHeroAndCostWhatTheySay()
+        {
+            var p = Economy.NewProfile(20000);
+            p.Coins = 400;
+            Assert.IsNotNull(Economy.BuyOutfit(p, "rook:nope"));
+            Assert.IsNotNull(Economy.BuyOutfit(p, "ace:arctic"), "hero not owned");
+            Assert.IsNotNull(Economy.WearOutfit(p, "rook:arctic"));
+            Assert.IsNull(Economy.BuyOutfit(p, "rook:arctic"));
+            Assert.AreEqual(0, p.Coins);
+            Assert.IsNotNull(Economy.BuyOutfit(p, "rook:arctic"), "already owned");
+            Assert.IsNull(Economy.WearOutfit(p, "rook:arctic"));
+            Assert.AreEqual("arctic", p.OutfitOf("rook"));
+            var back = SniperDuel.Protocol.Wire.FromJson<ProfileData>(SniperDuel.Protocol.Wire.ToJson(p));
+            Economy.Normalize(back, 20000);
+            Assert.AreEqual("arctic", back.OutfitOf("rook"), "survives saving");
+            Assert.IsNull(Economy.WearOutfit(p, "rook:original"));
+            Assert.AreEqual("original", p.OutfitOf("rook"));
+        }
+
+        [Test]
+        public void ProfileItemsMustBeEarned()
+        {
+            var p = Economy.NewProfile(20000);
+            Assert.IsNotNull(Economy.SetProfile(p, "gold", null, null, null));
+            Assert.IsNotNull(Economy.SetProfile(p, null, "duelist", null, null));
+            Assert.IsNotNull(Economy.SetProfile(p, null, null, null, "hero:ace"));
+            for (int i = 0; i < 10; i++) Economy.ApplyMatch(p, true, 60, 20, new SniperDuel.Protocol.MatchStats { Headshots = 3, Shots = 4, Hits = 3, Damage = 90 });
+            Assert.IsNull(Economy.SetProfile(p, "silver", "headhunter", "ember", "photo"));
+            Assert.AreEqual((10, 30, 40, 900), (p.BestStreak, p.Headshots, p.Shots, p.Damage));
+        }
     }
 }

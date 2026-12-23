@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using SniperDuel.App;
 using SniperDuel.Meta;
 using UnityEngine;
 
@@ -30,6 +31,7 @@ namespace SniperDuel.Content
     {
         public string id;
         public Material material;
+        public Color color = Color.white;   // accent, for the rifles built in code
     }
 
     /// <summary>Light, sky and wall look of one arena.</summary>
@@ -39,6 +41,7 @@ namespace SniperDuel.Content
         public string arenaId;
         public Material sky;
         public Material wall;
+        public Material ground;
         public Material building;   // unlike the cover walls, so cover stands out
         public Surface wallSurface;
         public Color sun = Color.white;
@@ -68,7 +71,10 @@ namespace SniperDuel.Content
         public GameObject barrelBroken;
         public GameObject roofTile, parapet, railing;
         public Material groundMaterial, wallMaterial, chunkMaterial, debrisMaterial, barrelMaterial;
-        public Material buildingMaterial, skylineMaterial;
+        public Material buildingMaterial, skylineMaterial, kitMaterial, waterMaterial;
+        public Shader outfitPaint;
+        [Tooltip("Outfit material with glow switched on, so builds keep that shader variant.")]
+        public Material outfitGlow;
         public Material fxMaterial;
         public Material placeholderMaterial;
 
@@ -90,6 +96,22 @@ namespace SniperDuel.Content
                 cached = CreateInstance<GameContent>();
             }
             return cached;
+        }
+
+        Material kitFallback;
+        /// <summary>Material for meshes built with MeshKit.</summary>
+        public Material Kit => kitMaterial != null ? kitMaterial : kitFallback != null ? kitFallback : kitFallback = MaterialFactory.Lit(new Color(0.6f, 0.62f, 0.65f), placeholderMaterial);
+
+        readonly Dictionary<string, Material> paintedKits = new Dictionary<string, Material>();
+        /// <summary>Kit material painted with a rifle skin's accent colour.</summary>
+        public Material GetRifleKit(string skinId, string heroId)
+        {
+            string id = HeroCatalog.SkinOwner(skinId, heroId).Id;
+            if (paintedKits.TryGetValue(id, out var m) && m != null) return m;
+            m = new Material(Kit);
+            var skin = rifleSkins.Find(s => s.id == id);
+            if (m.HasProperty("_Skin")) m.SetColor("_Skin", skin != null ? skin.color : Color.white);
+            return paintedKits[id] = m;
         }
 
         public CharacterDefinition Body => body != null ? body : body = CreateInstance<CharacterDefinition>();

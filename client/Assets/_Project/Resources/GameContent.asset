@@ -17,47 +17,70 @@ MonoBehaviour:
   - {fileID: 11400000, guid: edd4075ae72467c43b457d91957c1748, type: 2}
   - {fileID: 11400000, guid: 40a3c00329504dc48957bb3d28d3b5ae, type: 2}
   - {fileID: 11400000, guid: e2d9bd28699747a41828081ce6e9321b, type: 2}
+  - {fileID: 11400000, guid: 91c861e953897824ab8571df43134037, type: 2}
+  - {fileID: 11400000, guid: 64c71471cfdc3bd409b06f622e6860d6, type: 2}
+  - {fileID: 11400000, guid: 3da7e9e6ffef63943818e26c2a6e935b, type: 2}
   rifleSkins:
   - id: rook
     material: {fileID: 2100000, guid: d954c76b705d9234cb16bf966e72bb5d, type: 2}
+    color: {r: 0.69637257, g: 0.17847301, b: 0.1496382, a: 1}
   - id: reef
     material: {fileID: 2100000, guid: e7e31ee1525373348a96568b4436a5a8, type: 2}
+    color: {r: 0.095424265, g: 0.59585434, b: 0.60732305, a: 1}
   - id: ace
     material: {fileID: 2100000, guid: a332f7cf3339e9a42879e799b8be60de, type: 2}
+    color: {r: 0.88188607, g: 0.86604255, b: 0.8276807, a: 1}
   - id: axel
     material: {fileID: 2100000, guid: 7c357b80bd42ffe41a62597597af395e, type: 2}
+    color: {r: 0.24820083, g: 0.59528464, b: 0.20525786, a: 1}
   - id: rivet
     material: {fileID: 2100000, guid: e9d6b8f07a147554595672d3e1f6535a, type: 2}
+    color: {r: 0.5945491, g: 0.297114, b: 0.16267711, a: 1}
   - id: nova
     material: {fileID: 2100000, guid: 05e25c6b805f73d4880f594d15270703, type: 2}
+    color: {r: 0.49038225, g: 0.18242776, b: 0.7046304, a: 1}
   - id: fern
     material: {fileID: 2100000, guid: c3d42440a28cee14a91287aef326122f, type: 2}
+    color: {r: 0.55737394, g: 0.5321103, b: 0.23334883, a: 1}
   - id: cove
     material: {fileID: 2100000, guid: aef11a7d2ed6c2641b9116d2d00c5b6e, type: 2}
+    color: {r: 0.10305744, g: 0.63195294, b: 0.6893955, a: 1}
   - id: flint
     material: {fileID: 2100000, guid: 43be1404bb05cf4499eb372acf650fb1, type: 2}
+    color: {r: 0.5261473, g: 0.46887207, b: 0.3010963, a: 1}
   - id: volt
     material: {fileID: 2100000, guid: 9c63ee59326cae149988b99685d9d27a, type: 2}
+    color: {r: 0.78861773, g: 0.6263667, b: 0.08989402, a: 1}
   - id: blaze
     material: {fileID: 2100000, guid: 459083f19e1d55e4eb53e8eeff767f53, type: 2}
+    color: {r: 0.71891046, g: 0.14683302, b: 0.11828323, a: 1}
   - id: lotus
     material: {fileID: 2100000, guid: 24f0080f2b5371242a49b8cc9c0e6a47, type: 2}
+    color: {r: 0.7673468, g: 0.103424914, b: 0.25416872, a: 1}
   - id: mint
     material: {fileID: 2100000, guid: 7dc227fb97c5bf34da5d33367146827f, type: 2}
+    color: {r: 0.26087278, g: 0.7695046, b: 0.5632614, a: 1}
   - id: frost
     material: {fileID: 2100000, guid: 3a64003382f626d40808e797fe5e862b, type: 2}
+    color: {r: 0.5370832, g: 0.70851344, b: 0.80559784, a: 1}
   - id: onyx
     material: {fileID: 2100000, guid: 21ea611b3e0e9ff488ad4dfa7dea0af7, type: 2}
+    color: {r: 0.76744455, g: 0.4219327, b: 0.107735716, a: 1}
   - id: echo
     material: {fileID: 2100000, guid: 747785f7bb828ac46b534c87d0f7ad62, type: 2}
+    color: {r: 0.16265397, g: 0.33820882, b: 0.73769337, a: 1}
   - id: kestrel
     material: {fileID: 2100000, guid: 705708700b6ca0448aa85154915a829d, type: 2}
+    color: {r: 0.8199976, g: 0.3290216, b: 0.54779273, a: 1}
   - id: sol
     material: {fileID: 2100000, guid: 193371207aef2de4fa7645496aa0b9f1, type: 2}
+    color: {r: 0.81948215, g: 0.5488097, b: 0.11429011, a: 1}
   - id: bishop
     material: {fileID: 2100000, guid: 863772a81e90c6043b1c5c9a76d8f05d, type: 2}
+    color: {r: 0.67093295, g: 0.4284917, b: 0.14985849, a: 1}
   - id: marshal
     material: {fileID: 2100000, guid: bba0b1bb9133330468a32f6ab93e15c7, type: 2}
+    color: {r: 0.76744455, g: 0.57598877, b: 0.30191895, a: 1}
   riflePrefab: {fileID: 1516141777135984325, guid: 0b87bef3bb15d81488f070f3bac713cb, type: 3}
   props:
   - kind: crate
@@ -80,6 +103,7 @@ MonoBehaviour:
   - arenaId: rooftop
     sky: {fileID: 2100000, guid: f89aeb9d3e52e784c8627d01e17b4af8, type: 2}
     wall: {fileID: 2100000, guid: 97b1a77bb0dfcf741a0feb9505c93552, type: 2}
+    ground: {fileID: 0}
     building: {fileID: 2100000, guid: 0d0a91d9e4e5c9a498e10ac337d59056, type: 2}
     wallSurface: 1
     sun: {r: 1, g: 0.94509804, b: 0.84705883, a: 1}
@@ -89,11 +113,12 @@ MonoBehaviour:
     ambientEquator: {r: 0.65882355, g: 0.654902, b: 0.62352943, a: 1}
     ambientGround: {r: 0.41960785, g: 0.39215687, b: 0.35686275, a: 1}
     haze: {r: 0.76862746, g: 0.8666667, b: 0.93333334, a: 1}
-  - arenaId: sunset
+  - arenaId: harbor
     sky: {fileID: 2100000, guid: 48973a69edab1ca46a31b83fcd279059, type: 2}
-    wall: {fileID: 2100000, guid: 0d0a91d9e4e5c9a498e10ac337d59056, type: 2}
-    building: {fileID: 2100000, guid: 97b1a77bb0dfcf741a0feb9505c93552, type: 2}
-    wallSurface: 0
+    wall: {fileID: 2100000, guid: 55c0f0b6740e7e04fb901e3e0b22ee0e, type: 2}
+    ground: {fileID: 2100000, guid: cb7d061bc0c7aac4da98b4e78d88351e, type: 2}
+    building: {fileID: 2100000, guid: cb7d061bc0c7aac4da98b4e78d88351e, type: 2}
+    wallSurface: 4
     sun: {r: 1, g: 0.7647059, b: 0.5411765, a: 1}
     sunIntensity: 1.8
     sunAngles: {x: 24, y: 48, z: 0}
@@ -101,18 +126,58 @@ MonoBehaviour:
     ambientEquator: {r: 0.7254902, g: 0.6039216, b: 0.5254902, a: 1}
     ambientGround: {r: 0.41568628, g: 0.3372549, b: 0.3137255, a: 1}
     haze: {r: 0.9607843, g: 0.7882353, b: 0.6431373, a: 1}
-  - arenaId: dusk
-    sky: {fileID: 2100000, guid: 5f592913e2348ac47b78122b13dd2df9, type: 2}
-    wall: {fileID: 2100000, guid: cb7d061bc0c7aac4da98b4e78d88351e, type: 2}
-    building: {fileID: 2100000, guid: 97b1a77bb0dfcf741a0feb9505c93552, type: 2}
+  - arenaId: desert
+    sky: {fileID: 2100000, guid: 18593f3b9d53cd749a89db9524788a68, type: 2}
+    wall: {fileID: 2100000, guid: 0776fc03191f520488d9c25956c8cdb7, type: 2}
+    ground: {fileID: 2100000, guid: 87cb4da88b35eac4587f326ee7fab001, type: 2}
+    building: {fileID: 2100000, guid: 0776fc03191f520488d9c25956c8cdb7, type: 2}
+    wallSurface: 1
+    sun: {r: 1, g: 0.8901961, b: 0.6901961, a: 1}
+    sunIntensity: 1.95
+    sunAngles: {x: 52, y: 34, z: 0}
+    ambientSky: {r: 0.62352943, g: 0.7372549, b: 0.8666667, a: 1}
+    ambientEquator: {r: 0.78039217, g: 0.61960787, b: 0.47058824, a: 1}
+    ambientGround: {r: 0.5411765, g: 0.36862746, b: 0.2509804, a: 1}
+    haze: {r: 0.9372549, g: 0.8117647, b: 0.6509804, a: 1}
+  - arenaId: snow
+    sky: {fileID: 2100000, guid: 523eb6c7f08ac63498ba115e378d45be, type: 2}
+    wall: {fileID: 2100000, guid: 9f232c3e688675e4d8d6a6bf4699c860, type: 2}
+    ground: {fileID: 2100000, guid: dbff9a557b7e2974cb808d120790945e, type: 2}
+    building: {fileID: 2100000, guid: 9f232c3e688675e4d8d6a6bf4699c860, type: 2}
     wallSurface: 0
-    sun: {r: 0.7882353, g: 0.8, b: 1, a: 1}
+    sun: {r: 1, g: 0.9490196, b: 0.8784314, a: 1}
     sunIntensity: 1.35
-    sunAngles: {x: 38, y: -60, z: 0}
-    ambientSky: {r: 0.49803922, g: 0.54901963, b: 0.76862746, a: 1}
-    ambientEquator: {r: 0.54901963, g: 0.50980395, b: 0.6509804, a: 1}
-    ambientGround: {r: 0.30588236, g: 0.2901961, b: 0.3882353, a: 1}
-    haze: {r: 0.6627451, g: 0.6117647, b: 0.78431374, a: 1}
+    sunAngles: {x: 30, y: -48, z: 0}
+    ambientSky: {r: 0.6627451, g: 0.7607843, b: 0.9019608, a: 1}
+    ambientEquator: {r: 0.65882355, g: 0.72156864, b: 0.8, a: 1}
+    ambientGround: {r: 0.5568628, g: 0.6156863, b: 0.69803923, a: 1}
+    haze: {r: 0.8352941, g: 0.8901961, b: 0.9411765, a: 1}
+  - arenaId: jungle
+    sky: {fileID: 2100000, guid: d00e46440e0fcd14c8a75ddf8d8cff1d, type: 2}
+    wall: {fileID: 2100000, guid: b59daec57dd43ec4f8ed2136b5801d03, type: 2}
+    ground: {fileID: 2100000, guid: b59daec57dd43ec4f8ed2136b5801d03, type: 2}
+    building: {fileID: 2100000, guid: b59daec57dd43ec4f8ed2136b5801d03, type: 2}
+    wallSurface: 0
+    sun: {r: 1, g: 0.9411765, b: 0.72156864, a: 1}
+    sunIntensity: 1.65
+    sunAngles: {x: 50, y: 28, z: 0}
+    ambientSky: {r: 0.6509804, g: 0.78431374, b: 0.6901961, a: 1}
+    ambientEquator: {r: 0.56078434, g: 0.6431373, b: 0.4862745, a: 1}
+    ambientGround: {r: 0.30980393, g: 0.36862746, b: 0.2509804, a: 1}
+    haze: {r: 0.7490196, g: 0.8627451, b: 0.7529412, a: 1}
+  - arenaId: neon
+    sky: {fileID: 2100000, guid: a0e946c728d37054a8ab381e2134ff49, type: 2}
+    wall: {fileID: 2100000, guid: cb7d061bc0c7aac4da98b4e78d88351e, type: 2}
+    ground: {fileID: 2100000, guid: 2f5331e8bab1fa24981c80ed16dc15bb, type: 2}
+    building: {fileID: 2100000, guid: 2f5331e8bab1fa24981c80ed16dc15bb, type: 2}
+    wallSurface: 0
+    sun: {r: 0.6627451, g: 0.7058824, b: 1, a: 1}
+    sunIntensity: 1.15
+    sunAngles: {x: 42, y: -58, z: 0}
+    ambientSky: {r: 0.4, g: 0.4392157, b: 0.72156864, a: 1}
+    ambientEquator: {r: 0.5411765, g: 0.37254903, b: 0.61960787, a: 1}
+    ambientGround: {r: 0.24313726, g: 0.20784314, b: 0.3764706, a: 1}
+    haze: {r: 0.2901961, g: 0.22745098, b: 0.47058824, a: 1}
   barrelPrefab: {fileID: 5952493235539389862, guid: 26f1159cbf07a224cae48ecbb4f07eb0, type: 3}
   barrelBroken: {fileID: 6572379780664731815, guid: 074cd15030cf0334ebd0bfac7aa102b7, type: 3}
   roofTile: {fileID: 1309747701822675935, guid: c5e25b2103605e840b1877306e25f32a, type: 3}
@@ -125,6 +190,10 @@ MonoBehaviour:
   barrelMaterial: {fileID: 2100000, guid: 524655d4f168c7548be460ef16151ca1, type: 2}
   buildingMaterial: {fileID: 2100000, guid: 0d0a91d9e4e5c9a498e10ac337d59056, type: 2}
   skylineMaterial: {fileID: 2100000, guid: 7d6e364fdb2e30c4cab34e6f4d6997af, type: 2}
+  kitMaterial: {fileID: 2100000, guid: 253515b87752ba54889ca4b4ca474407, type: 2}
+  waterMaterial: {fileID: 2100000, guid: fbe26688714dacc4c9c795afa10bf867, type: 2}
+  outfitPaint: {fileID: 4800000, guid: 7b998229a0f6e2b4fae778e87005eb8f, type: 3}
+  outfitGlow: {fileID: 2100000, guid: 21b71fd689219214f849e99c5485ebfe, type: 2}
   fxMaterial: {fileID: 2100000, guid: f4d98c730c20f5147b8faf13b278ff6b, type: 2}
   placeholderMaterial: {fileID: 2100000, guid: 18345f1274f352044827e121a5e9064f, type: 2}
   surfaces:

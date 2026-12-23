@@ -12,12 +12,19 @@ interface Loadout {
     weaponId: string;
     characterId: string;
     skinId: string;
+    outfits: { [heroId: string]: string };            // what each hero wears; missing = original
+    outfitId: string;                                 // of the equipped hero, derived
+    frameId: string;
+    titleId: string;
+    bannerId: string;
+    avatarId: string;                                 // 'hero:<id>', or 'photo' for a picture kept on the player's device
 }
 
 interface Inventory {
     unlockedWeapons: string[];
     weaponLevels: { [weaponId: string]: number };
     unlockedHeroes: string[];
+    unlockedOutfits: string[];                        // 'hero:style'
     unlockedSkins: string[];                          // 'default', the skins of owned heroes, and skins bought alone
 }
 
@@ -27,6 +34,12 @@ interface Stats {
     wins: number;
     matches: number;
     winStreak: number;
+    bestStreak: number;
+    shots: number;                                    // lifetime totals for the profile page
+    hits: number;
+    headshots: number;
+    damage: number;
+    coverBroken: number;
     dailyDay: number;                                 // UTC day of the last daily claim, 0 = never
     dailyStreak: number;                              // position of that claim in the cycle, 1..7
     missionDay: number;                               // UTC day the two maps below belong to
@@ -60,9 +73,21 @@ interface ProfileDto {
     wins: number;
     matches: number;
     winStreak: number;
+    bestStreak: number;
+    shots: number;
+    hits: number;
+    headshots: number;
+    damage: number;
+    coverBroken: number;
     weaponId: string;
     characterId: string;
     skinId: string;
+    outfits: { [heroId: string]: string };
+    unlockedOutfits: string[];
+    frameId: string;
+    titleId: string;
+    bannerId: string;
+    avatarId: string;
     unlockedWeapons: string[];
     weaponLevels: { [weaponId: string]: number };
     unlockedHeroes: string[];
@@ -110,14 +135,33 @@ function readInventory(s: Partial<Inventory>): Inventory {
     const skins = [DEFAULT_SKIN_ID].concat(heroes);   // owning a hero includes its skin
     const storedSkins = s.unlockedSkins || [];
     for (let i = 0; i < storedSkins.length; i++) if (heroTierOf(storedSkins[i])) addUnique(skins, storedSkins[i]);
-    return { unlockedWeapons: weapons, weaponLevels: levels, unlockedHeroes: heroes, unlockedSkins: skins };
+    const outfits: string[] = [];
+    const storedOutfits = s.unlockedOutfits || [];
+    for (let i = 0; i < storedOutfits.length; i++) if (outfitParts(storedOutfits[i])) addUnique(outfits, storedOutfits[i]);
+    return { unlockedWeapons: weapons, weaponLevels: levels, unlockedHeroes: heroes, unlockedSkins: skins, unlockedOutfits: outfits };
+}
+
+/** Splits 'hero:style'; null when either half is unknown. */
+function outfitParts(key: string | undefined): { hero: string, style: string } | null {
+    const parts = String(key || '').split(':');
+    return parts.length === 2 && heroTierOf(parts[0]) && Object.prototype.hasOwnProperty.call(OUTFITS, parts[1]) ? { hero: parts[0], style: parts[1] } : null;
 }
 
 function readLoadout(s: Partial<Loadout>, inventory: Inventory): Loadout {
-    const hero = heroIdOrDefault(s.characterId);
+    const wanted = heroIdOrDefault(s.characterId);
+    const hero = inventory.unlockedHeroes.indexOf(wanted) >= 0 ? wanted : DEFAULT_HERO_ID;
+    const outfits: { [heroId: string]: string } = {};
+    const worn = s.outfits || {};
+    for (const id in worn) if (inventory.unlockedOutfits.indexOf(id + ':' + worn[id]) >= 0) outfits[id] = worn[id];
     return {
+        outfits: outfits,
+        outfitId: outfits[hero] || DEFAULT_OUTFIT_ID,
+        frameId: s.frameId || DEFAULT_FRAME_ID,
+        titleId: s.titleId || 'rookie',
+        bannerId: s.bannerId || BANNERS[0],
+        avatarId: s.avatarId || 'hero:' + hero,
         weaponId: weaponOf(s.weaponId).id,
-        characterId: inventory.unlockedHeroes.indexOf(hero) >= 0 ? hero : DEFAULT_HERO_ID,
+        characterId: hero,
         skinId: s.skinId && inventory.unlockedSkins.indexOf(s.skinId) >= 0 ? s.skinId : DEFAULT_SKIN_ID,
     };
 }
@@ -136,7 +180,8 @@ function readStats(s: Partial<Stats>): Stats {
     }
     return {
         trophies: trophies, bestTrophies: Math.max(trophies, s.bestTrophies || 0), wins: s.wins || 0, matches: s.matches || 0,
-        winStreak: s.winStreak || 0, dailyDay: s.dailyDay || 0, dailyStreak: s.dailyStreak || 0,
+        winStreak: s.winStreak || 0, bestStreak: Math.max(s.winStreak || 0, s.bestStreak || 0),
+        shots: s.shots || 0, hits: s.hits || 0, headshots: s.headshots || 0, damage: s.damage || 0, coverBroken: s.coverBroken || 0, dailyDay: s.dailyDay || 0, dailyStreak: s.dailyStreak || 0,
         missionDay: today, missionProgress: progress, missionClaimed: claimed,
     };
 }
@@ -217,9 +262,21 @@ function buildProfile(nk: nkruntime.Nakama, userId: string): ProfileDto {
         wins: p.stats.wins,
         matches: p.stats.matches,
         winStreak: p.stats.winStreak,
+        bestStreak: p.stats.bestStreak,
+        shots: p.stats.shots,
+        hits: p.stats.hits,
+        headshots: p.stats.headshots,
+        damage: p.stats.damage,
+        coverBroken: p.stats.coverBroken,
         weaponId: p.loadout.weaponId,
         characterId: p.loadout.characterId,
         skinId: p.loadout.skinId,
+        outfits: p.loadout.outfits,
+        unlockedOutfits: p.inventory.unlockedOutfits,
+        frameId: p.loadout.frameId,
+        titleId: p.loadout.titleId,
+        bannerId: p.loadout.bannerId,
+        avatarId: p.loadout.avatarId,
         unlockedWeapons: p.inventory.unlockedWeapons,
         weaponLevels: p.inventory.weaponLevels,
         unlockedHeroes: p.inventory.unlockedHeroes,
@@ -395,6 +452,62 @@ function rpcGetLeaderboard(ctx: nkruntime.Context, _logger: nkruntime.Logger, nk
     return JSON.stringify({ entries: entries, own: ownRecords.length > 0 ? toEntry(ownRecords[0]) : null });
 }
 
+function rpcBuyOutfit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+    requireUser(ctx);
+    const id = parsePayload(payload)['outfitId'] as string;
+    const outfit = outfitParts(id);
+    if (!outfit) throw error('unknown outfit', 3);
+    updatePlayer(nk, logger, ctx.userId!, p => {
+        if (p.inventory.unlockedHeroes.indexOf(outfit.hero) < 0) throw error('character not unlocked', 9);
+        if (p.inventory.unlockedOutfits.indexOf(id) >= 0) throw error('already owned', 6);
+        p.inventory.unlockedOutfits.push(id);
+        return { inventory: true, wallet: costOf(OUTFITS[outfit.style]), metadata: { reason: 'buy_outfit', outfitId: id } };
+    });
+    return JSON.stringify(buildProfile(nk, ctx.userId!));
+}
+
+/** 'hero:style', or 'hero:original' to go back to the hero's own clothes. */
+function rpcWearOutfit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+    requireUser(ctx);
+    const id = String(parsePayload(payload)['outfitId'] || '');
+    const hero = id.split(':')[0];
+    updatePlayer(nk, logger, ctx.userId!, p => {
+        if (id === hero + ':' + DEFAULT_OUTFIT_ID && heroTierOf(hero)) delete p.loadout.outfits[hero];
+        else if (p.inventory.unlockedOutfits.indexOf(id) >= 0) p.loadout.outfits[hero] = id.split(':')[1];
+        else throw error('outfit not unlocked', 9);
+        return { loadout: true };
+    });
+    return JSON.stringify(buildProfile(nk, ctx.userId!));
+}
+
+/** Changes the look of the profile card. Fields left out stay as they are. */
+function rpcSetProfile(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+    requireUser(ctx);
+    const req = parsePayload(payload) as { frameId?: string, titleId?: string, bannerId?: string, avatarId?: string };
+    const has = function (o: any, k: string) { return Object.prototype.hasOwnProperty.call(o, k); };
+    updatePlayer(nk, logger, ctx.userId!, p => {
+        if (req.frameId) {
+            if (!has(FRAMES, req.frameId) || p.stats.bestTrophies < FRAMES[req.frameId]) throw error('frame not unlocked', 9);
+            p.loadout.frameId = req.frameId;
+        }
+        if (req.titleId) {
+            if (!has(TITLES, req.titleId) || p.stats[TITLES[req.titleId].metric] < TITLES[req.titleId].need) throw error('title not unlocked', 9);
+            p.loadout.titleId = req.titleId;
+        }
+        if (req.bannerId) {
+            if (BANNERS.indexOf(req.bannerId) < 0) throw error('unknown banner', 3);
+            p.loadout.bannerId = req.bannerId;
+        }
+        if (req.avatarId) {
+            const hero = req.avatarId.indexOf('hero:') === 0 ? req.avatarId.slice(5) : '';
+            if (req.avatarId !== 'photo' && p.inventory.unlockedHeroes.indexOf(hero) < 0) throw error('picture not unlocked', 9);
+            p.loadout.avatarId = req.avatarId;
+        }
+        return { loadout: true };
+    });
+    return JSON.stringify(buildProfile(nk, ctx.userId!));
+}
+
 /** Grants rewards once per match, server-side only. Returns what was granted for the MATCH_OVER message. */
 function grantMatchRewards(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string, username: string, won: boolean, vsBot: boolean, stats: MatchStats, matchId: string | undefined): Reward {
     const base = vsBot ? (won ? REWARDS.botWin : REWARDS.botLoss) : (won ? REWARDS.pvpWin : REWARDS.pvpLoss);
@@ -408,6 +521,12 @@ function grantMatchRewards(nk: nkruntime.Nakama, logger: nkruntime.Logger, userI
             s.matches += 1;
             if (won) s.wins += 1;
             s.winStreak = won ? s.winStreak + 1 : 0;
+            s.bestStreak = Math.max(s.bestStreak, s.winStreak);
+            s.shots += stats.shots;
+            s.hits += stats.hits;
+            s.headshots += stats.headshots;
+            s.damage += stats.damage;
+            s.coverBroken += stats.coverBroken;
             const gems = leagueGems(s.bestTrophies, s.trophies);
             s.bestTrophies = Math.max(s.bestTrophies, s.trophies);
             addMissionProgress(s, stats, won);

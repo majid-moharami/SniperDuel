@@ -132,13 +132,19 @@ namespace SniperDuel.EditorTools
             var scout = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Scout.asset", w => { w.id = "rifle_scout"; w.displayName = "Scout"; });
             var breaker = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Breaker.asset", w => { w.id = "rifle_breaker"; w.displayName = "Breaker"; });
             var hawk = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Hawk.asset", w => { w.id = "rifle_hawk"; w.displayName = "Hawk"; });
-            Describe(scout, "Balanced and dependable. A good head shot takes 60.", "shot_scout", new Color(1f, 0.85f, 0.4f));
+            var viper = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Viper.asset", w => { w.id = "rifle_viper"; w.displayName = "Viper"; });
+            var longbow = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Longbow.asset", w => { w.id = "rifle_longbow"; w.displayName = "Longbow"; });
+            var arc = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Arc.asset", w => { w.id = "rifle_arc"; w.displayName = "Arc"; });
+            Describe(viper, "Compact carbine. Five quick shots to search with.", "shot_viper", new Color(0.7f, 1f, 0.4f));
+            Describe(longbow, "Old walnut hunting rifle. Two shots, both hurt.", "shot_longbow", new Color(1f, 0.8f, 0.5f));
+            Describe(arc, "Rail gun. Goes through cover without losing power.", "shot_arc", new Color(0.45f, 0.8f, 1f));
+            Describe(scout, "Balanced and dependable. A clean head shot takes 80.", "shot_scout", new Color(1f, 0.85f, 0.4f));
             Describe(breaker, "Heavy rounds tear big holes in cover.", "shot_breaker", new Color(1f, 0.5f, 0.2f));
             Describe(hawk, "Long scope, small holes, brutal head shots.", "shot_hawk", new Color(0.5f, 0.9f, 1f));
 
             var content = Asset<GameContent>($"{ResourcesDir}/GameContent.asset", g => { });
             content.body = body;
-            if (content.weapons.Count == 0) content.weapons.AddRange(new[] { scout, breaker, hawk });
+            foreach (var w in new[] { scout, viper, breaker, hawk, longbow, arc }) if (!content.weapons.Contains(w)) content.weapons.Add(w);
             if (content.groundMaterial == null) content.groundMaterial = mats.Ground;
             if (content.wallMaterial == null) content.wallMaterial = mats.Wall;
             if (content.chunkMaterial == null) content.chunkMaterial = mats.Chunk;
