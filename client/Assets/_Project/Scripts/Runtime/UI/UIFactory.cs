@@ -69,7 +69,8 @@ namespace SniperDuel.UI
         {
             if (EventSystem.current != null) return;
             var go = new GameObject("EventSystem");
-            go.AddComponent<EventSystem>();
+            // On dense phone screens a tap wanders many pixels; without this it would count as scrolling.
+            go.AddComponent<EventSystem>().pixelDragThreshold = Mathf.Max(10, Mathf.RoundToInt(Screen.dpi * 0.07f));
             go.AddComponent<InputSystemUIInputModule>();
             UnityEngine.Object.DontDestroyOnLoad(go);
         }
@@ -445,6 +446,19 @@ namespace SniperDuel.UI
             return content;
         }
 
+        /// <summary>Scrolls a list so that one of its cards is in view.</summary>
+        public static void ScrollTo(RectTransform item)
+        {
+            var scroll = item.GetComponentInParent<ScrollRect>();
+            if (scroll == null) return;
+            UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(scroll.content);
+            float room = scroll.content.rect.height - scroll.viewport.rect.height;
+            scroll.StopMovement();
+            if (room <= 0f) { scroll.verticalNormalizedPosition = 1f; return; }
+            float middle = -item.anchoredPosition.y + (item.pivot.y - 0.5f) * item.rect.height;
+            scroll.verticalNormalizedPosition = 1f - Mathf.Clamp01((middle - scroll.viewport.rect.height * 0.5f) / room);
+        }
+
         /// <summary>Red dot that says "something to collect".</summary>
         public static GameObject Badge(Transform parent, string text = "!")
         {
@@ -487,6 +501,8 @@ namespace SniperDuel.UI
     public sealed class Tabs : MonoBehaviour
     {
         readonly List<Image> cells = new List<Image>();
+        RectTransform marker;
+        float shown;
         readonly List<Text> labels = new List<Text>();
         Action<int> pick;
         public int Current { get; private set; }
@@ -497,10 +513,11 @@ namespace SniperDuel.UI
             var well = UIFactory.Panel("Tabs", parent, UIFactory.Ink);
             var tabs = well.gameObject.AddComponent<Tabs>();
             tabs.pick = pick;
+            tabs.marker = UIFactory.Card("Marker", well.transform, UIFactory.Sky).rectTransform;
             for (int i = 0; i < names.Length; i++)
             {
                 int n = i;
-                var cell = UIFactory.Card(names[i], well.transform, UIFactory.Sky, true);
+                var cell = UIFactory.Image(names[i], well.transform, Color.clear, true);
                 cell.At(i / (float)names.Length, 0f, (i + 1) / (float)names.Length, 1f);
                 var b = cell.gameObject.AddComponent<Button>();
                 b.transition = Selectable.Transition.None;
@@ -521,11 +538,54 @@ namespace SniperDuel.UI
 
         void Paint()
         {
-            for (int i = 0; i < cells.Count; i++)
-            {
-                cells[i].color = i == Current ? UIFactory.Sky : Color.clear;
-                labels[i].color = i == Current ? Color.white : UIFactory.Muted;
-            }
+            for (int i = 0; i < cells.Count; i++) labels[i].color = i == Current ? Color.white : UIFactory.Muted;
+            if (!isActiveAndEnabled) shown = Current;
+            Slide();
+        }
+
+        void OnEnable() { shown = Current; Slide(); }
+
+        void Update()
+        {
+            if (shown == Current) return;
+            shown = Mathf.Lerp(shown, Current, 1f - Mathf.Exp(-18f * Time.unscaledDeltaTime));
+            if (Mathf.Abs(shown - Current) < 0.004f) shown = Current;
+            Slide();
+        }
+
+        void Slide() { if (marker != null && cells.Count > 0) marker.At(shown / cells.Count, 0f, (shown + 1f) / cells.Count, 1f); }
+    }
+
+    /// <summary>A page comes in from the side its button is on.</summary>
+    public sealed class PageMotion : MonoBehaviour
+    {
+        const float Time0 = 0.2f, Way = 130f;
+        CanvasGroup group;
+        float left, side;
+
+        public void Play(int from)
+        {
+            if (group == null) group = gameObject.AddComponent<CanvasGroup>();
+            side = from;
+            left = Time0;
+            Apply();
+        }
+
+        void OnDisable() { left = 0f; if (group != null) Apply(); }
+
+        void Update()
+        {
+            if (left <= 0f) return;
+            left = Mathf.Max(0f, left - Mathf.Min(UnityEngine.Time.unscaledDeltaTime, 0.034f));
+            Apply();
+        }
+
+        void Apply()
+        {
+            float t = left / Time0;
+            group.alpha = 1f - t * t;
+            var rt = (RectTransform)transform;
+            rt.anchoredPosition = new Vector2(side * Way * t * t, rt.anchoredPosition.y);
         }
     }
 
@@ -689,11 +749,20 @@ namespace SniperDuel.UI
     /// <summary>Full-screen transparent drag surface. Gameplay reads and consumes the accumulated delta.</summary>
     public sealed class DragSurface : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
     {
-        Vector2 accumulated;
+        Vector2 accumulated, from;
+        float since;
+        bool tapped;
         public bool IsHeld { get; private set; }
 
-        public void OnPointerDown(PointerEventData e) => IsHeld = true;
-        public void OnPointerUp(PointerEventData e) => IsHeld = false;
+        public void OnPointerDown(PointerEventData e) { IsHeld = true; from = e.position; since = Time.unscaledTime; }
+        public void OnPointerUp(PointerEventData e)
+        {
+            IsHeld = false;
+            tapped = Time.unscaledTime - since < 0.3f && (e.position - from).magnitude < Mathf.Max(12f, Screen.dpi * 0.08f);
+        }
+
+        /// <summary>True once after a short touch that didn't move.</summary>
+        public bool Tapped() { bool t = tapped; tapped = false; return t; }
         public void OnDrag(PointerEventData e) => accumulated += e.delta;
 
         public Vector2 Consume()
@@ -706,7 +775,7 @@ namespace SniperDuel.UI
         void OnDisable()
         {
             accumulated = Vector2.zero;
-            IsHeld = false;
+            IsHeld = tapped = false;
         }
     }
 }

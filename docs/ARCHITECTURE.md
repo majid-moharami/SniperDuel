@@ -40,13 +40,14 @@ Other details:
 
 ## Menus and match
 
-`GameApp` switches between two worlds: the menu (`MenuShell` pages over `LobbyStage`, the chosen map with the equipped hero) and a duel (`MatchController`, `HudScreen`, `ArenaView`). Only one exists at a time. All UI is built in code from `UIFactory` ([DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)). Sounds are played by name through `Sfx`, effects are pooled in `Fx`.
+`GameApp` switches between two worlds: the menu (`MenuShell` pages over `LobbyStage`, the chosen map with the equipped hero) and a duel (`MatchController`, `HudScreen`, `ArenaView`). Only one exists at a time. All UI is built in code from `UIFactory` ([DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)). `MenuShell.Back` is the way back for the arrow and the Android back button. Sounds are played by name through `Sfx` (broken pieces are heard when they really land, see `Clatter`), effects are pooled in `Fx`.
 
 ## Art made in code
 
 The art pack has one rifle model, one outfit per hero and no environments. The rest is built by the game, so it is original and can be committed:
-- `MeshKit` joins simple solids into one vertex-coloured mesh. `RifleFactory` builds eleven rifles with it, from the parts in `GunKit`. `ArenaEnvironment` lays out a map; `Scenery`, `Places` and `Quarter` build what surrounds it. `OutfitGear` makes the worn pieces.
-- `OutfitPainter` repaints a hero's own texture on the GPU, using a map of body positions baked by `ArtBuilder`.
+- `MeshKit` joins simple solids into one vertex-coloured mesh. `RifleFactory` builds eleven rifles with it, from the parts in `GunKit`. `ArenaEnvironment` lays out a map; `Scenery`, `Places` and `Quarter` build what surrounds it. `GearModels` and `BootModels` make the worn pieces, measured on each hero (`BodyFit`). Never use `Vector3.normalized` on tiny vectors there: Unity returns zero below 1e-5; use `MeshKit.Unit`.
+- `OutfitPainter` repaints a hero's own texture on the GPU, using a map of body positions baked by `ArtBuilder`. The result is copied into an ordinary texture and checked. While a phone is still starting it can come out empty: the hero then keeps their own clothes and the painting is repeated.
+- `Thumbs` photographs rifles, gear and dressed heroes for the menu cards with the same models, one per frame, and keeps the pictures. After changing what a skinned mesh wears, wait a frame before photographing it.
 - **Rifle size:** all rifles share the grip as origin and the same stock length (`RifleFactory.Butt`). The pack's aiming pose leaves too little room behind the grip for a full stock, so `HeroModel.FitArms` moves both hands forward while the rifle is shouldered.
 
 - **Hands:** every rifle carries its own hold points (`GunGrip`). The fingers are bent joint by joint until they touch the shape of that rifle, so new rifles need no hand-made poses.

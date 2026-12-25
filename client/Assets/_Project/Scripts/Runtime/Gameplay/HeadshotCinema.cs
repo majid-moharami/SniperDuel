@@ -41,7 +41,7 @@ namespace SniperDuel.Gameplay
             Time.timeScale = Frozen * normalSpeed;
             Sfx.Ui("bullet_fly");
 
-            for (float t = 0f; t < Flight; t += Time.unscaledDeltaTime)
+            for (float t = 0f; t < Flight; t += Step)
             {
                 float k = t / Flight;
                 // Leaves the barrel slowly enough to be admired, then races away from the muzzle flash.
@@ -63,7 +63,7 @@ namespace SniperDuel.Gameplay
             onImpact?.Invoke();
             Sfx.Ui("headshot");
             CameraShake.Kick(0.45f);
-            for (float t = 0f; t < Impact + Release; t += Time.unscaledDeltaTime)
+            for (float t = 0f; t < Impact + Release; t += Step)
             {
                 float k = t / (Impact + Release);
                 if (t > Impact) Time.timeScale = Mathf.Lerp(Slow, 1f, (t - Impact) / Release) * normalSpeed;
@@ -77,6 +77,9 @@ namespace SniperDuel.Gameplay
             onDone?.Invoke();
             Destroy(gameObject);
         }
+
+        /// <summary>One slow frame must not skip the scene.</summary>
+        static float Step => Mathf.Min(Time.unscaledDeltaTime, 0.05f);
 
         static Vector3 ClearSide(Vector3 look, Vector3 dir, Vector3 right)
         {

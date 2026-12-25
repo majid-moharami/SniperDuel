@@ -131,6 +131,38 @@ namespace SniperDuel.Tests
         }
 
         [Test]
+        public void GearIsSharedChosenPerSlotAndSaved()
+        {
+            var p = Economy.NewProfile(1);
+            p.Coins = 1000;
+            Assert.IsNotNull(Economy.BuyGear(p, "head_nope"));
+            Assert.IsNotNull(Economy.WearGear(p, "rook", "head_field,,,"), "not bought");
+            Assert.IsNull(Economy.BuyGear(p, "head_field"));
+            Assert.AreEqual(600, p.Coins);
+            Assert.IsNotNull(Economy.BuyGear(p, "head_field"), "already owned");
+            Assert.IsNull(Economy.WearGear(p, "rook", "head_field,none,head_field,none"));
+            var back = Wire.FromJson<ProfileData>(Wire.ToJson(p));
+            Economy.Normalize(back, 2);
+            Assert.AreEqual("head_field,none,,", back.GearOf("rook"), "survives saving, wrong slots dropped");
+            Assert.IsNull(Economy.BuyOutfit(p, "rook:desert"));
+            Assert.IsNull(Economy.WearOutfit(p, "rook:desert"));
+            Assert.AreEqual("", p.GearOf("rook"), "a new outfit is worn complete");
+            CollectionAssert.AreEqual(Outfits.Get("desert").Set, GearCatalog.Resolve("desert", p.GearOf("rook")));
+        }
+
+        [Test]
+        public void EveryOutfitComesWithGearThatExists()
+        {
+            foreach (var o in Outfits.All)
+            {
+                if (o.Id == Outfits.Original) continue;
+                for (int i = 0; i < GearCatalog.Slots; i++)
+                    if (o.Set[i] != null) Assert.AreEqual(i, (int)GearCatalog.Get(o.Set[i]).Slot, o.Id + " " + o.Set[i]);
+                Assert.IsNotNull(o.Set[(int)GearSlot.Boots], o.Id);
+            }
+        }
+
+        [Test]
         public void OutfitsBelongToOneHeroAndCostWhatTheySay()
         {
             var p = Economy.NewProfile(20000);

@@ -11,7 +11,7 @@ namespace SniperDuel.UI
     /// <summary>The 3D scene behind the menus: the chosen map with the equipped hero, or a rifle on its own.</summary>
     public sealed class LobbyStage : MonoBehaviour
     {
-        public enum Shot { Lobby, Heroes, Rifle, Podium }
+        public enum Shot { Lobby, Heroes, Head, Chest, Back, Feet, Rifle, Podium }
 
         static readonly Vector3 Spot = new Vector3(0f, 0f, -14f);
 
@@ -21,7 +21,7 @@ namespace SniperDuel.UI
         HeroModel hero;
         GameObject rifle;
         Transform turntable;
-        string mapId, heroId, outfitId, rifleKey;
+        string mapId, heroId, outfitId, gearIds, rifleKey;
         float yaw, idleTimer = 6f;
         Shot shot;
 
@@ -67,6 +67,10 @@ namespace SniperDuel.UI
             {
                 // Portrait screens: the hero stands in the free area between the panels of each page.
                 case Shot.Heroes: cam.Frame(Spot + new Vector3(0f, 1.25f, -5.4f), Spot + new Vector3(0f, 0.02f, 0f), 40f); break;
+                case Shot.Head: Near(1.60f, 2.5f); break;
+                case Shot.Chest: Near(1.30f, 3.9f); break;
+                case Shot.Back: Near(1.28f, 3.9f); yaw = 155f; break;
+                case Shot.Feet: Near(0.17f, 2.1f); yaw = -24f; break;
                 case Shot.Rifle: cam.Frame(Spot + new Vector3(0f, 1.5f, -3.3f), Spot + new Vector3(0f, 0.78f, 0f), 40f); break;
                 case Shot.Podium: cam.Frame(Spot + new Vector3(0.3f, 1.2f, -6.1f), Spot + new Vector3(0f, 0.92f, 0f), 45f); break;
                 default: cam.Frame(Spot + new Vector3(-0.3f, 1.3f, -4.9f), Spot + new Vector3(0f, 0.68f, 0f), 40f); break;
@@ -75,7 +79,18 @@ namespace SniperDuel.UI
             if (rifle != null) rifle.SetActive(s == Shot.Rifle);
         }
 
-        public void SetHero(string id, string skin, string weapon, string outfit, bool celebrate = false)
+        /// <summary>Another view of the same page.</summary>
+        public void Focus(Shot s) { if (shot != s) Show(s); }
+
+        /// <summary>A part of the hero, in the free space above the lists.</summary>
+        void Near(float height, float away)
+        {
+            if (hero != null && height > 1f) height *= (hero.headAnchor.position.y - Spot.y) / 1.66f; // heroes differ in size
+            float down = height - away * 0.19f;
+            cam.Frame(Spot + new Vector3(0f, Mathf.Max(0.3f, down + away * 0.09f), -away), Spot + new Vector3(0f, down, 0f), 40f);
+        }
+
+        public void SetHero(string id, string skin, string weapon, string outfit, string gear, bool celebrate = false)
         {
             bool fresh = hero == null || heroId != id;
             if (fresh)
@@ -93,9 +108,10 @@ namespace SniperDuel.UI
             }
             heroId = id;
             hero.SetWeapon(weapon, content.GetRifleSkin(skin, id), content.GetRifleKit(skin, id));
-            if (fresh || outfitId != outfit) OutfitPainter.Dress(hero, id, outfit, content);
+            if (fresh || outfitId != outfit || gearIds != gear) OutfitPainter.Dress(hero, id, outfit, gear, content);
             outfitId = outfit;
-            if (celebrate && shot == Shot.Heroes) { hero.PlayOnce("Idle_LookAround", 0.2f); idleTimer = 10f; }
+            gearIds = gear;
+            if (celebrate && fresh && shot == Shot.Heroes) { hero.PlayOnce("Idle_LookAround", 0.2f); idleTimer = 10f; }
         }
 
         public void SetRifle(string weapon, string skin, string forHero)

@@ -243,6 +243,8 @@ namespace SniperDuel.UI
         }
 
         public void Hide() => gameObject.SetActive(false);
+        /// <summary>Asks before leaving; once more goes on playing.</summary>
+        public void Back() => leaveAsk.SetActive(!leaveAsk.activeSelf);
 
         public void SetPlayers(PlayerState me, PlayerState other)
         {

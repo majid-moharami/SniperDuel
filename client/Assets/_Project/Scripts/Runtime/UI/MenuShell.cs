@@ -38,8 +38,8 @@ namespace SniperDuel.UI
         protected async void Run(System.Threading.Tasks.Task<string> action, string success, string sound = "ui_buy")
         {
             string error = await action;
-            Sfx.Ui(error == null ? sound : "ui_error");
-            Shell.Toast(error ?? success, error != null);
+            if (error != null || sound != null) Sfx.Ui(error == null ? sound : "ui_error");
+            if (error != null || success != null) Shell.Toast(error ?? success, error != null);
         }
 
         /// <summary>Buy or use button: price with its coin or gem, or a word.</summary>
@@ -76,7 +76,7 @@ namespace SniperDuel.UI
         public MetaService Meta { get; private set; }
         public GameContent Content { get; private set; }
         public LobbyStage Stage { get; private set; }
-        public RifleThumbs Thumbs { get; private set; }
+        public Thumbs Thumbs { get; private set; }
         public Page Current { get; private set; }
         /// <summary>Server address, or null while the game is bots only.</summary>
         public string Host { get; private set; }
@@ -85,6 +85,7 @@ namespace SniperDuel.UI
         sealed class NavItem { public Image Back, Icon; public Text Label; }
 
         readonly Dictionary<Page, MenuPage> pages = new Dictionary<Page, MenuPage>();
+        readonly Dictionary<Page, PageMotion> motions = new Dictionary<Page, PageMotion>();
         readonly Dictionary<Page, NavItem> nav = new Dictionary<Page, NavItem>();
         Text coins, gems, toast, searchText, searchHint, title;
         Image toastPanel, backdrop, shade;
@@ -93,6 +94,8 @@ namespace SniperDuel.UI
         RectTransform searchRing, searchRays;
         float toastUntil, shownCoins = -1f, shownGems = -1f;
         Page cameFrom;
+        float leaveUntil;
+        static readonly Page[] row = { Page.Heroes, Page.Armory, Page.Lobby, Page.Missions, Page.Road };
 
         public static MenuShell Create(Transform parent, MetaService meta, GameContent content, string host)
         {
@@ -101,7 +104,7 @@ namespace SniperDuel.UI
             shell.Meta = meta;
             shell.Content = content;
             shell.Host = host;
-            shell.Thumbs = RifleThumbs.Create(parent, content);
+            shell.Thumbs = UI.Thumbs.Create(parent, content);
             shell.Build(canvas.transform);
             meta.Changed += shell.Refresh;
             canvas.gameObject.SetActive(false);
@@ -135,7 +138,7 @@ namespace SniperDuel.UI
             open.onClick.AddListener(() => { Sfx.Ui("ui_click"); Open(Page.Profile); });
             card.gameObject.AddComponent<PressScale>();
             titleRow = UIFactory.Stretch("TitleRow", safe).Top(22f, 132f, UIFactory.Edge, 480f).gameObject;
-            UIFactory.Button("Back", titleRow.transform, "", UIFactory.Sky, () => Open(cameFrom), 40, "icon_back", "ui_back").Box(0f, 0.5f, 56f, 0f, 112f, 112f);
+            UIFactory.Button("Back", titleRow.transform, "", UIFactory.Sky, Back, 40, "icon_back", "ui_back").Box(0f, 0.5f, 56f, 0f, 112f, 112f);
             title = UIFactory.Text("Title", titleRow.transform, "", 60, TextAnchor.MiddleLeft).Fit(30).Inset(136f, 0f, 0f, 0f);
 
             coins = Money(safe, false, -UIFactory.Edge, 224f);
@@ -187,6 +190,7 @@ namespace SniperDuel.UI
         {
             var rt = UIFactory.Stretch(id.ToString(), root);
             pages[id] = page;
+            motions[id] = rt.gameObject.AddComponent<PageMotion>();
             page.Init(this, rt);
             rt.gameObject.SetActive(false);
         }
@@ -211,8 +215,26 @@ namespace SniperDuel.UI
             Stage = null;
         }
 
+        /// <summary>One step back; from the lobby twice to leave the game.</summary>
+        public void Back()
+        {
+            if (searchPanel.activeSelf) { CancelSearch?.Invoke(); return; }
+            if (Current != Page.Lobby) { Open(cameFrom); return; }
+            if (Time.unscaledTime < leaveUntil) { Application.Quit(); return; }
+            leaveUntil = Time.unscaledTime + 2.4f;
+            Toast("Go back once more to leave the game", false, UIFactory.Slate);
+        }
+
+        /// <summary>Place of a page in the row at the bottom; pages behind another one come from the right.</summary>
+        int Place(Page page)
+        {
+            int i = Array.IndexOf(row, page);
+            return i < 0 ? row.Length : i;
+        }
+
         public void Open(Page page)
         {
+            int way = Math.Sign(Place(page) - Place(Current));
             // Maps, profile and settings open from another page; the arrow goes back there.
             if (page != Current) cameFrom = nav.ContainsKey(page) || !nav.ContainsKey(Current) ? Page.Lobby : Current;
             Current = page;
@@ -232,6 +254,7 @@ namespace SniperDuel.UI
                 kv.Value.Label.color = on ? Color.white : UIFactory.Hex("8FA9D6");
             }
             foreach (var kv in pages) kv.Value.SetOpen(kv.Key == page);
+            if (way != 0) motions[page].Play(way);
             Refresh();
         }
 
@@ -241,19 +264,20 @@ namespace SniperDuel.UI
             var p = Meta.Profile;
             card.Set(p);
             missionBadge.SetActive(p.DailyReady || p.Missions.Exists(m => !m.Claimed && m.Progress >= m.Target));
-            if (Current != Page.Heroes) Stage.SetHero(p.CharacterId, p.SkinId, p.WeaponId, p.OutfitOf(p.CharacterId));
+            if (Current != Page.Heroes) Stage.SetHero(p.CharacterId, p.SkinId, p.WeaponId, p.OutfitOf(p.CharacterId), p.GearOf(p.CharacterId));
             pages[Current].Refresh();
         }
 
-        public void Toast(string text, bool isError = false)
+        public void Toast(string text, bool isError = false, Color? color = null)
         {
             toast.text = text;
-            toastPanel.color = isError ? UIFactory.Danger : UIFactory.Friendly;
+            toastPanel.color = color ?? (isError ? UIFactory.Danger : UIFactory.Friendly);
             toastPanel.gameObject.SetActive(true);
             toastPanel.transform.localScale = new Vector3(1f, 0.2f, 1f);
             toastUntil = Time.unscaledTime + 2.4f;
         }
 
+        public void OpenOutfits() { Open(Page.Heroes); ((HeroesPage)pages[Page.Heroes]).ShowOutfits(); }
         public void RaiseOnline() => PlayOnline?.Invoke();
         public void RaisePractice() => PlayPractice?.Invoke();
         public void SetHost(string host) { Host = host; HostChanged?.Invoke(host); }
@@ -301,6 +325,8 @@ namespace SniperDuel.UI
             {
                 var d = drag.Consume();
                 if (d.x != 0f && shell.Stage != null) shell.Stage.Turn(-d.x * 360f / Mathf.Max(1, Screen.width));
+                // A tap on the hero in the lobby leads to the wardrobe.
+                if (drag.Tapped() && shell.Current == Page.Lobby) { Sfx.Ui("ui_click"); shell.Open(Page.Heroes); }
             }
         }
     }

@@ -38,6 +38,10 @@ namespace SniperDuel.EditorTools
             if (what.Contains("maps")) Maps();
             if (what.Contains("rifles")) Rifles();
             if (what.Contains("outfits")) Dressed();
+            if (what.Contains("bodies")) Bodies();
+            if (what.Contains("kitted")) Kitted(what.Contains("reef") ? "reef" : what.Contains("onyx") ? "onyx" : "rook");
+            if (what.Contains("heads")) Heads();
+            if (what.Contains("shoes")) Shoes();
             EditorApplication.Exit(0);
         }
 
@@ -448,18 +452,85 @@ namespace SniperDuel.EditorTools
                     }
         }
 
-        static GameObject Hero(string id, string outfit, string weapon, string clip, float time, bool low = false, bool cheer = false, float way = 0f)
+        static GameObject Hero(string id, string outfit, string weapon, string clip, float time, bool low = false, bool cheer = false, float way = 0f, string gear = null)
         {
             var go = Object.Instantiate(HeroLibrary.Prefab(id));
             var m = go.GetComponent<HeroModel>();
             go.GetComponent<LODGroup>()?.ForceLOD(0);
             m.SetWeapon(weapon, content.GetRifleSkin(id, id), content.GetRifleKit(id, id));
-            OutfitPainter.Dress(m, id, outfit, content);
+            OutfitPainter.Dress(m, id, outfit, gear, content);
             m.animator.runtimeAnimatorController.animationClips.First(k => k.name == clip).SampleAnimation(m.animator.gameObject, time);
             m.SetPose(low ? 1f : 0f, cheer, low ? 1.72f : 1f, way * 0.45f, -way * 0.44f);
             go.transform.rotation = Quaternion.Euler(0f, way * 0.55f, 0f);
             m.Finish();
             return go;
+        }
+
+        /// <summary>Every outfit with its gear on one hero, front and back.</summary>
+        static void Kitted(string id)
+        {
+            var cam = Scene(false);
+            foreach (var o in Outfits.All)
+            {
+                var go = Hero(id, o.Id, "rifle_scout", "Idle_Ready", 0.4f);
+                Look(cam, new Vector3(1.0f, 1.35f, 3.5f), new Vector3(0f, 0.95f, 0f), 34f);
+                Shot(cam, 420, 760, $"kit_{o.Id}_a");
+                Look(cam, new Vector3(-1.5f, 1.5f, -3.3f), new Vector3(0f, 0.95f, 0f), 34f);
+                Shot(cam, 420, 760, $"kit_{o.Id}_b");
+                Object.DestroyImmediate(go);
+            }
+        }
+
+        /// <summary>All head gear and vests from close by, on different heroes.</summary>
+        static void Heads()
+        {
+            var cam = Scene(false);
+            string[] who = { "rook", "reef", "onyx", "kestrel", "marshal", "volt", "sol", "frost", "echo", "ace", "mint", "bishop" };
+            int i = 0;
+            foreach (var g in GearCatalog.All.Where(g => g.Slot == GearSlot.Head || g.Slot == GearSlot.Vest))
+            {
+                bool head = g.Slot == GearSlot.Head;
+                var go = Hero(who[i++ % who.Length], Outfits.Original, "rifle_scout", "Idle_Ready", 0.4f, false, false, 0f, head ? g.Id + ",none,none," : "none," + g.Id + ",none,");
+                float y = go.GetComponent<HeroModel>().headAnchor.position.y - (head ? 0f : 0.36f);
+                Look(cam, new Vector3(0.40f, y + 0.02f, head ? 0.97f : 1.5f), new Vector3(0f, y, 0.05f), 26f);
+                Shot(cam, 460, 460, $"head_{g.Id}_a");
+                Look(cam, new Vector3(-0.8f, y + 0.16f, head ? -0.65f : -1.2f), new Vector3(0f, y, 0f), 26f);
+                Shot(cam, 460, 460, $"head_{g.Id}_b");
+                Object.DestroyImmediate(go);
+            }
+        }
+
+        static void Shoes()
+        {
+            var cam = Scene(false);
+            string[] ids = GearCatalog.All.Where(g => g.Slot == GearSlot.Boots).Select(g => g.Id).Concat(new[] { "", "" }).ToArray();
+            for (int i = 0; i < ids.Length; i++)
+            {
+                var go = Hero(i % 3 == 1 ? "ace" : i % 3 == 2 ? "reef" : "rook", Outfits.Original, "rifle_scout", "Idle_Ready", 0.4f, false, false, 0f, ",,," + ids[i]);
+                Look(cam, new Vector3(0.75f, 0.42f, 1.05f), new Vector3(0f, 0.17f, 0.03f), 26f);
+                Shot(cam, 640, 480, $"shoe_{i:00}_a");
+                Look(cam, new Vector3(-0.95f, 0.36f, -0.75f), new Vector3(0f, 0.17f, 0f), 26f);
+                Shot(cam, 640, 480, $"shoe_{i:00}_b");
+                Object.DestroyImmediate(go);
+            }
+        }
+
+        /// <summary>Heroes from close by, with the shape of their meshes in the log.</summary>
+        static void Bodies()
+        {
+            var cam = Scene(false);
+            foreach (var h in HeroCatalog.All)
+            {
+                var go = Hero(h.Id, Outfits.Original, "rifle_scout", "Idle_Ready", 0.4f);
+                var sb = new System.Text.StringBuilder("[SniperDuel] body " + h.Name);
+                foreach (var r in go.GetComponentsInChildren<SkinnedMeshRenderer>()) sb.Append($" | {r.name} v{r.sharedMesh.vertexCount} sub{r.sharedMesh.subMeshCount} read{r.sharedMesh.isReadable} {r.sharedMaterial.name}");
+                Debug.Log(sb.ToString());
+                Look(cam, new Vector3(0.9f, 0.55f, 1.5f), new Vector3(0f, 0.2f, 0f), 26f);
+                Shot(cam, 420, 420, "boots_" + h.Id);
+                Look(cam, new Vector3(0.9f, 1.4f, 3.4f), new Vector3(0f, 0.95f, 0f), 34f);
+                Shot(cam, 420, 760, "body_" + h.Id);
+                Object.DestroyImmediate(go);
+            }
         }
 
         static void Dressed()

@@ -177,7 +177,7 @@ test('InitModule registers match, hooks and RPCs', () => {
     };
     mod.InitModule({ node: 'n' }, logger, mockNk(), init);
     assert.strictEqual(reg.match, 'sniper_duel');
-    for (const id of ['create_bot_match', 'get_profile', 'equip_loadout', 'buy_weapon', 'upgrade_weapon', 'buy_hero', 'buy_skin', 'claim_daily', 'claim_mission', 'set_name', 'get_leaderboard', 'buy_outfit', 'wear_outfit', 'set_profile']) assert(reg.rpcs.includes(id), id);
+    for (const id of ['create_bot_match', 'get_profile', 'equip_loadout', 'buy_weapon', 'upgrade_weapon', 'buy_hero', 'buy_skin', 'claim_daily', 'claim_mission', 'set_name', 'get_leaderboard', 'buy_outfit', 'wear_outfit', 'buy_gear', 'wear_gear', 'set_profile']) assert(reg.rpcs.includes(id), id);
 });
 
 test('PvP: invite-only join, full sync, phases, damage and KO', () => {
@@ -887,6 +887,25 @@ test('Rifles differ in bullets per turn', () => {
     h.state.shotsLeft = 1; h.shoot({ hitType: 'MISS' });
     h.until(() => h.state.phase === AIMING);
     same([first, h.state.shotsLeft], [3, 2], 'counted when the turn starts');
+});
+
+test('Gear: bought once for all heroes, chosen per slot, seen by the rival', () => {
+    const nk = mockNk();
+    newPlayer(nk, { coins: 1000, gems: 0 });
+    assert.throws(() => rpc(nk, 'rpcBuyGear', { gearId: 'head_nope' }), fails('unknown gear'));
+    assert.throws(() => rpc(nk, 'rpcBuyGear', { gearId: 'toString' }), fails('unknown gear'));
+    assert.throws(() => rpc(nk, 'rpcWearGear', { characterId: 'rook', gear: 'head_field,,,' }), fails('gear not unlocked'));
+    assert.strictEqual(rpc(nk, 'rpcBuyGear', { gearId: 'head_field' }).coins, 600);
+    assert.throws(() => rpc(nk, 'rpcBuyGear', { gearId: 'head_field' }), fails('already owned'));
+    assert.throws(() => rpc(nk, 'rpcWearGear', { characterId: 'ace', gear: 'head_field,,,' }), fails('character not unlocked'));
+    same(rpc(nk, 'rpcWearGear', { characterId: 'rook', gear: 'head_field,none,head_field,none' }).gear, { rook: 'head_field,none,,' }, 'wrong slots and bare feet are dropped');
+    const h = new Harness(mod, {});
+    h.nk.storage['u1/player_loadout'] = nk.storage['p1/player_loadout'];
+    h.nk.storage['u1/player_inventory'] = nk.storage['p1/player_inventory'];
+    h.join('u1'); h.join('u2');
+    same(h.last(OP.STATE_SYNC).data.players.map(p => p.gear), ['head_field,none,,', '']);
+    rpc(nk, 'rpcBuyOutfit', { outfitId: 'rook:desert' });
+    same(rpc(nk, 'rpcWearOutfit', { outfitId: 'rook:desert' }).gear, {}, 'a new outfit is worn complete');
 });
 
 test('Outfits: bought per hero, worn per hero; profile items must be earned', () => {

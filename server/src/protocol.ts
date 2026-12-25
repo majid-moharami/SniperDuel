@@ -71,6 +71,7 @@ interface PlayerStateMsg {
     characterId: string;
     skinId: string;     // rifle paint
     outfitId: string;
+    gear: string;                                     // 'head,vest,pack,boots', see splitGear
     frameId: string;    // profile picture frame
     isBot: boolean;
     connected: boolean;

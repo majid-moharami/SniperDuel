@@ -118,9 +118,6 @@ const icons = {
   shield: `<path d="M64 8L112 26V60C112 92 90 110 64 120C38 110 16 92 16 60V26Z" ${solid(5)}/><path d="M64 26V102M34 60H94" ${sw(7,'#000')}/>`,
 
   // Outfit cards: three layers, each in its own colour.
-  wear_legs: `<path d="M42 74H86L90 120H70L64 92L58 120H38Z" ${solid(4)}/>`,
-  wear_top: `<path d="M46 10L20 22L8 62L26 68L34 46V80H94V46L102 68L120 62L108 22L82 10Q64 26 46 10Z" ${solid(4)}/>`,
-  wear_trim: `<path d="M36 58H92V66H36ZM10 60L27 66L25 73L7 67ZM118 60L101 66L103 73L121 67Z" ${solid(1)}/>`,
 
   close: `<path d="M30 30L98 98M98 30L30 98" ${sw(20)}/>`,
   back: `<path d="M80 22L38 64L80 106" ${sw(20)}/>`,

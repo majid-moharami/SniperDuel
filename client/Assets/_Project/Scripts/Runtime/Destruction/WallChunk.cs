@@ -52,6 +52,7 @@ namespace SniperDuel.Gameplay
             col.sharedMesh = mesh;
             col.convex = true;
 
+            Clatter.On(go, false);
             chunk.ChunkId = chunkId;
             chunk.WallId = wall.WallId;
             chunk.body = go.GetComponent<Rigidbody>();

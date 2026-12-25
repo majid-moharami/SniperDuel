@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 namespace SniperDuel.Gameplay
 {
     /// <summary>Layers of the shared detail sheet (tools/media/gen_details.js).</summary>
-    public enum Detail { Plain, Wood, Metal, Concrete, Rock, Chipped, Cloth, Blocks, Straw, Checker, Bark, Snow, Leaves, Panels, Planks, Rubber }
+    public enum Detail { Plain, Wood, Metal, Concrete, Rock, Chipped, Cloth, Blocks, Straw, Checker, Bark, Snow, Leaves, Panels, Planks, Rubber, Leather, Webbing, Knit, Ripstop }
 
     /// <summary>What a part is made of. Read by the SniperDuel/Kit shader from the vertices.</summary>
     public struct Paint
@@ -27,6 +27,8 @@ namespace SniperDuel.Gameplay
             Scale = 1f;
             Worn = 0f;
         }
+
+        public static Paint Of(Color color, float metal = 0f, float smooth = 0.3f, float glow = 0f) => new Paint("FFFFFF", metal, smooth, glow) { Color = new Color(color.r, color.g, color.b, 1f) };
 
         public Paint Wear(float k)
         {
@@ -69,6 +71,8 @@ namespace SniperDuel.Gameplay
         readonly Stack<Matrix4x4> stack = new Stack<Matrix4x4>();
 
         public Paint Use;
+        /// <summary>Colour by place instead of the paint's own, for camouflaged cloth. Null = off.</summary>
+        public System.Func<Vector3, Color> Dye;
         public Vector3 Min
         {
             get
@@ -90,7 +94,7 @@ namespace SniperDuel.Gameplay
         {
             verts.Add(m.MultiplyPoint3x4(p));
             normals.Add(m.MultiplyVector(n).normalized);
-            colors.Add(Use.Color);
+            colors.Add(Dye != null ? Dye(p) : Use.Color);
             data.Add(new Vector4(Use.Metal, Use.Smooth, Use.Glow, Use.Skin));
             float k = Use.Scale * ((Vector3)m.GetColumn(0)).magnitude;
             detail.Add(new Vector3(uv.x * k + part * 0.37f, uv.y * k + part * 0.61f, (int)Use.Tex)); // parts don't repeat each other
@@ -128,7 +132,7 @@ namespace SniperDuel.Gameplay
             Vector3 n = Vector3.Cross(b - a, c - a);
             if (n.sqrMagnitude < 1e-14f) return;
             if (Vector3.Dot(n, (a + b + c) / 3f - inside) < 0f) n = -n;
-            n.Normalize();
+            n = Unit(n);
             Tri(Vert(a, n), Vert(b, n), Vert(c, n));
         }
 
@@ -138,7 +142,7 @@ namespace SniperDuel.Gameplay
             if (n.sqrMagnitude < 1e-14f) n = Vector3.Cross(c - a, d - a);
             if (n.sqrMagnitude < 1e-14f) return;
             if (Vector3.Dot(n, (a + b + c + d) / 4f - inside) < 0f) n = -n;
-            n.Normalize();
+            n = Unit(n);
             int i = Vert(a, n), j = Vert(b, n), k = Vert(c, n), l = Vert(d, n);
             Tri(i, j, k);
             Tri(i, k, l);
@@ -404,6 +408,143 @@ namespace SniperDuel.Gameplay
                 }
             if (left.Count == 3) result.AddRange(left);
             return result;
+        }
+
+        /// <summary>
+        /// Smooth sheet over f(u, v), u and v from 0 to 1. With <paramref name="raise"/> it lies on f like a pad:
+        /// lifted off it and rounded down to it at the edges over <paramref name="soft"/> metres, so patches, straps
+        /// and pouches need no sides of their own. <paramref name="inside"/> is any point behind the sheet.
+        /// </summary>
+        public void Surface(int cols, int rows, System.Func<float, float, Vector3> f, Vector3 inside, float raise = 0f, float soft = 0.006f, bool loop = false, System.Func<float, float, float> puff = null, float sink = 0.002f, bool flip = false)
+        {
+            Part(Vector3.up);
+            float lenU = 0f, lenV = 0f;
+            for (int i = 0; i < 12; i++)
+            {
+                lenU += Vector3.Distance(f(i / 12f, 0.5f), f((i + 1) / 12f, 0.5f));
+                lenV += Vector3.Distance(f(0.5f, i / 12f), f(0.5f, (i + 1) / 12f));
+            }
+            bool pad = raise > 0f;
+            var us = Steps(cols, pad && !loop ? Mathf.Min(0.45f, soft / Mathf.Max(lenU, 1e-4f)) : 0f);
+            var vs = Steps(rows, pad ? Mathf.Min(0.45f, soft / Mathf.Max(lenV, 1e-4f)) : 0f);
+            int w = us.Length, h = vs.Length;
+            var p = new Vector3[w * h];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) p[y * w + x] = f(us[x], vs[y]);
+            var n = Normals(p, w, h, inside, loop);
+            if (flip) for (int i = 0; i < n.Length; i++) n[i] = -n[i];
+            if (pad)
+            {
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        float du = loop ? 1f : Mathf.Min(us[x], 1f - us[x]) * lenU / soft, dv = Mathf.Min(vs[y], 1f - vs[y]) * lenV / soft;
+                        float k = Round(du) * Round(dv), up = raise * k;
+                        if (puff != null) up += puff(us[x], vs[y]) * k;
+                        p[y * w + x] += n[y * w + x] * (up - (k <= 0f ? sink : 0f));
+                    }
+                n = Normals(p, w, h, inside, loop);
+            }
+            int start = verts.Count;
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) Vert(p[y * w + x], n[y * w + x], new Vector2(us[x] * lenU, vs[y] * lenV));
+            for (int y = 0; y < h - 1; y++)
+                for (int x = 0; x < w - 1; x++)
+                {
+                    int a = start + y * w + x, b = a + 1, c = a + w, d = c + 1;
+                    if ((verts[a] - verts[b]).sqrMagnitude > 1e-12f) Tri(a, b, c);
+                    if ((verts[c] - verts[d]).sqrMagnitude > 1e-12f) Tri(b, d, c);
+                }
+        }
+
+        /// <summary>Vector3.normalized gives zero for vectors shorter than 0.00001, which small parts easily are.</summary>
+        public static Vector3 Unit(Vector3 v)
+        {
+            float max = Mathf.Max(Mathf.Abs(v.x), Mathf.Max(Mathf.Abs(v.y), Mathf.Abs(v.z)));
+            return max < 1e-30f ? Vector3.zero : (v / max).normalized;
+        }
+
+        static float Round(float d) { d = 1f - Mathf.Clamp01(d); return Mathf.Sqrt(Mathf.Max(0f, 1f - d * d)); }
+
+        /// <summary>Even steps from 0 to 1, with extra ones near both ends for a rounded edge of size e.</summary>
+        static float[] Steps(int count, float e)
+        {
+            var s = new List<float>();
+            if (e > 0f) { s.Add(0f); s.Add(e * 0.08f); s.Add(e * 0.4f); }
+            for (int i = 0; i <= count; i++) s.Add(Mathf.Lerp(e, 1f - e, i / (float)count));
+            if (e > 0f) { s.Add(1f - e * 0.4f); s.Add(1f - e * 0.08f); s.Add(1f); }
+            return s.ToArray();
+        }
+
+        static Vector3[] Normals(Vector3[] p, int w, int h, Vector3 inside, bool loop)
+        {
+            var n = new Vector3[p.Length];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int l = x > 0 ? x - 1 : loop ? w - 2 : 0, r = x < w - 1 ? x + 1 : loop ? 1 : w - 1;
+                    Vector3 at = p[y * w + x], du = p[y * w + r] - p[y * w + l], dv = p[Mathf.Min(h - 1, y + 1) * w + x] - p[Mathf.Max(0, y - 1) * w + x];
+                    Vector3 c = Vector3.Cross(du, dv);
+                    if (c.sqrMagnitude < 1e-22f) c = at - inside;
+                    n[y * w + x] = Unit(c);
+                }
+            // One sign for the whole sheet: a fold may face the inside point, the sheet as a whole doesn't.
+            float vote = 0f;
+            for (int i = 0; i < p.Length; i++) vote += Vector3.Dot(n[i], (p[i] - inside).normalized);
+            if (vote < 0f) for (int i = 0; i < n.Length; i++) n[i] = -n[i];
+            return n;
+        }
+
+        /// <summary>Soft block with rounded sides, like a filled pouch. Round 0.2 is boxy, 1 is an egg.</summary>
+        public void Cushion(Vector3 c, Vector3 size, float round = 0.4f, int sides = 20, int rings = 10, float taper = 0f)
+        {
+            float P(float v, float e) => Mathf.Sign(v) * Mathf.Pow(Mathf.Abs(v), e);
+            Surface(sides, rings, (u, v) =>
+            {
+                float a = u * Mathf.PI * 2f, b = (v - 0.5f) * Mathf.PI, k = P(Mathf.Cos(b), round), y = P(Mathf.Sin(b), round);
+                float t = 1f + taper * y;
+                return c + new Vector3(P(Mathf.Cos(a), round) * k * size.x * 0.5f * t, y * size.y * 0.5f, P(Mathf.Sin(a), round) * k * size.z * 0.5f * t);
+            }, c, 0f, 0.006f, true);
+        }
+
+        /// <summary>Round cord through points: laces, cables, hoses, tight straps.</summary>
+        public void Cord(IList<Vector3> path, float r, int sides = 6, bool closed = false, float flat = 1f, Vector3 up = default)
+        {
+            Part(Vector3.up);
+            int n = path.Count, start = verts.Count, rows = closed ? n + 1 : n;
+            float len = 0f;
+            Vector3 side = up == default ? Vector3.zero : up;
+            for (int i = 0; i < rows; i++)
+            {
+                int k = i % n;
+                Vector3 prev = path[closed ? (k + n - 1) % n : Mathf.Max(0, k - 1)], next = path[closed ? (k + 1) % n : Mathf.Min(n - 1, k + 1)];
+                Vector3 d = (next - prev).normalized;
+                if (side == Vector3.zero) side = Mathf.Abs(d.y) > 0.9f ? Vector3.right : Vector3.up;
+                Vector3 b = Vector3.Cross(d, side).normalized;
+                side = Vector3.Cross(b, d).normalized;
+                if (i > 0) len += Vector3.Distance(path[k], path[(i - 1) % n]);
+                for (int s = 0; s <= sides; s++)
+                {
+                    float a = s * Mathf.PI * 2f / sides, x = Mathf.Cos(a), y = Mathf.Sin(a);
+                    Vert(path[k] + (b * x + side * y * flat) * r, (b * x * flat + side * y).normalized, new Vector2(s * r, len));
+                }
+            }
+            for (int i = 0; i < rows - 1; i++)
+                for (int s = 0; s < sides; s++)
+                {
+                    int a = start + i * (sides + 1) + s;
+                    Tri(a, a + 1, a + sides + 1);
+                    Tri(a + 1, a + sides + 2, a + sides + 1);
+                }
+        }
+
+        /// <summary>Follows the bones: weights for every vertex, from its place in the rest pose.</summary>
+        public Mesh ToSkin(string name, Matrix4x4[] binds, System.Func<Vector3, BoneWeight> weigh)
+        {
+            var mesh = ToMesh(name);
+            var w = new BoneWeight[verts.Count];
+            for (int i = 0; i < w.Length; i++) w[i] = weigh(verts[i]);
+            mesh.boneWeights = w;
+            mesh.bindposes = binds;
+            return mesh;
         }
 
         /// <summary>Part of an ellipsoid between two heights (-1 bottom .. 1 top): domes, helmets, canopies.</summary>

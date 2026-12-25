@@ -7,6 +7,8 @@ namespace SniperDuel.Meta
         public string Id, Name, About;
         public int Price;
         public bool InGems;
+        /// <summary>Gear that comes with it: head, vest, pack, boots. Null = none, or the hero's own boots.</summary>
+        public string[] Set = new string[GearCatalog.Slots];
     }
 
     /// <summary>Clothes. Every style can be bought for every hero and is owned as "hero:style". Mirrors OUTFITS in server/src/config.ts.</summary>
@@ -17,12 +19,21 @@ namespace SniperDuel.Meta
         public static readonly OutfitInfo[] All =
         {
             new OutfitInfo { Id = Original, Name = "Original", About = "The hero's own clothes." },
-            new OutfitInfo { Id = "arctic", Name = "Arctic Ops", About = "Snow camouflage, goggles and a winter pack.", Price = 400 },
-            new OutfitInfo { Id = "recon", Name = "Jungle Recon", About = "Leaf camouflage, helmet and bedroll.", Price = 400 },
-            new OutfitInfo { Id = "night", Name = "Night Shift", About = "Black kit with night vision and red lines.", Price = 900 },
-            new OutfitInfo { Id = "racer", Name = "Street Racer", About = "Racing stripes, helmet and shoulder guards.", Price = 900 },
-            new OutfitInfo { Id = "royal", Name = "Royal Guard", About = "Deep crimson, gold trim and golden armour.", Price = 40, InGems = true },
-            new OutfitInfo { Id = "cyber", Name = "Cyber Neon", About = "Dark weave with glowing lines and a visor.", Price = 60, InGems = true },
+            new OutfitInfo { Id = "arctic", Name = "Arctic Ops", About = "Snow camouflage for the far north.", Price = 400, Set = new[] { "head_beanie", "vest_carrier", "pack_ruck", "boots_winter" } },
+            new OutfitInfo { Id = "recon", Name = "Jungle Recon", About = "Leaf camouflage for thick cover.", Price = 400, Set = new[] { "head_boonie", "vest_rig", "pack_hydration", "boots_jungle" } },
+            new OutfitInfo { Id = "desert", Name = "Desert Ops", About = "Sun-bleached sand and stone.", Price = 400, Set = new[] { "head_field", "vest_carrier", "pack_assault", "boots_desert" } },
+            new OutfitInfo { Id = "woodland", Name = "Woodland", About = "Digital forest pattern.", Price = 500, Set = new[] { "head_field", "vest_rig", "pack_ruck", "boots_combat" } },
+            new OutfitInfo { Id = "airborne", Name = "Airborne", About = "Olive field dress and a maroon beret.", Price = 500, Set = new[] { "head_beret", "vest_recon", "pack_ruck", "boots_combat" } },
+            new OutfitInfo { Id = "field", Name = "Multi-Terrain", About = "Seven-colour pattern for any ground.", Price = 700, Set = new[] { "head_cap", "vest_carrier", "pack_radio", "boots_mountain" } },
+            new OutfitInfo { Id = "urban", Name = "Urban Assault", About = "Grey digital pattern for rooftops.", Price = 700, Set = new[] { "head_ballistic", "vest_carrier", null, "boots_tactical" } },
+            new OutfitInfo { Id = "tiger", Name = "Tiger Stripe", About = "Black brush strokes on jungle green.", Price = 800, Set = new[] { "head_boonie", "vest_recon", "pack_assault", "boots_jungle" } },
+            new OutfitInfo { Id = "naval", Name = "Naval Commando", About = "Deep blue digital, made for the coast.", Price = 800, Set = new[] { "head_ballistic", "vest_rig", "pack_hydration", "boots_tactical" } },
+            new OutfitInfo { Id = "night", Name = "Night Shift", About = "Black kit with night vision and red lines.", Price = 900, Set = new[] { "head_nvg", "vest_carrier", "pack_radio", "boots_tactical" } },
+            new OutfitInfo { Id = "racer", Name = "Street Racer", About = "Racing stripes, helmet and shoulder guards.", Price = 900, Set = new[] { "head_race", null, null, "boots_racer" } },
+            new OutfitInfo { Id = "breacher", Name = "Breacher", About = "Charcoal suit under heavy armour.", Price = 1200, Set = new[] { "head_breacher", "vest_heavy", null, "boots_armoured" } },
+            new OutfitInfo { Id = "ghillie", Name = "Ghillie", About = "Covered in leaves and burlap from head to hip.", Price = 30, InGems = true, Set = new[] { "head_ghillie", "vest_ghillie", "pack_drag", "boots_jungle" } },
+            new OutfitInfo { Id = "royal", Name = "Royal Guard", About = "Deep crimson, gold trim and golden armour.", Price = 40, InGems = true, Set = new[] { "head_crown", null, "pack_cape", "boots_royal" } },
+            new OutfitInfo { Id = "cyber", Name = "Cyber Neon", About = "Dark weave with glowing lines and a visor.", Price = 60, InGems = true, Set = new[] { "head_visor", null, "pack_cyber", "boots_cyber" } },
         };
 
         public static OutfitInfo Get(string id)

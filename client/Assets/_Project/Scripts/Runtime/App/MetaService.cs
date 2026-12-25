@@ -102,6 +102,8 @@ namespace SniperDuel.App
         public Task<string> BuySkin(string id) => Do(p => Economy.BuySkin(p, id), "buy_skin", new { skinId = id });
         public Task<string> BuyOutfit(string hero, string style) => Do(p => Economy.BuyOutfit(p, Outfits.Key(hero, style)), "buy_outfit", new { outfitId = Outfits.Key(hero, style) });
         public Task<string> WearOutfit(string hero, string style) => Do(p => Economy.WearOutfit(p, Outfits.Key(hero, style)), "wear_outfit", new { outfitId = Outfits.Key(hero, style) });
+        public Task<string> BuyGear(string id) => Do(p => Economy.BuyGear(p, id), "buy_gear", new { gearId = id });
+        public Task<string> WearGear(string hero, string worn) => Do(p => Economy.WearGear(p, hero, worn), "wear_gear", new { characterId = hero, gear = worn });
         public Task<string> SetProfile(string frame = null, string title = null, string banner = null, string avatar = null) =>
             Do(p => Economy.SetProfile(p, frame, title, banner, avatar), "set_profile", new { frameId = frame, titleId = title, bannerId = banner, avatarId = avatar });
 

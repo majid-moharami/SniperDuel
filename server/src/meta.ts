@@ -14,6 +14,7 @@ interface Loadout {
     skinId: string;
     outfits: { [heroId: string]: string };            // what each hero wears; missing = original
     outfitId: string;                                 // of the equipped hero, derived
+    gear: { [heroId: string]: string };               // 'head,vest,pack,boots' over it; missing = as the outfit comes
     frameId: string;
     titleId: string;
     bannerId: string;
@@ -25,6 +26,7 @@ interface Inventory {
     weaponLevels: { [weaponId: string]: number };
     unlockedHeroes: string[];
     unlockedOutfits: string[];                        // 'hero:style'
+    unlockedGear: string[];
     unlockedSkins: string[];                          // 'default', the skins of owned heroes, and skins bought alone
 }
 
@@ -84,6 +86,8 @@ interface ProfileDto {
     skinId: string;
     outfits: { [heroId: string]: string };
     unlockedOutfits: string[];
+    gear: { [heroId: string]: string };
+    unlockedGear: string[];
     frameId: string;
     titleId: string;
     bannerId: string;
@@ -138,7 +142,10 @@ function readInventory(s: Partial<Inventory>): Inventory {
     const outfits: string[] = [];
     const storedOutfits = s.unlockedOutfits || [];
     for (let i = 0; i < storedOutfits.length; i++) if (outfitParts(storedOutfits[i])) addUnique(outfits, storedOutfits[i]);
-    return { unlockedWeapons: weapons, weaponLevels: levels, unlockedHeroes: heroes, unlockedSkins: skins, unlockedOutfits: outfits };
+    const gear: string[] = [];
+    const storedGear = s.unlockedGear || [];
+    for (let i = 0; i < storedGear.length; i++) if (Object.prototype.hasOwnProperty.call(GEAR, storedGear[i])) addUnique(gear, storedGear[i]);
+    return { unlockedWeapons: weapons, weaponLevels: levels, unlockedHeroes: heroes, unlockedSkins: skins, unlockedOutfits: outfits, unlockedGear: gear };
 }
 
 /** Splits 'hero:style'; null when either half is unknown. */
@@ -147,13 +154,25 @@ function outfitParts(key: string | undefined): { hero: string, style: string } |
     return parts.length === 2 && heroTierOf(parts[0]) && Object.prototype.hasOwnProperty.call(OUTFITS, parts[1]) ? { hero: parts[0], style: parts[1] } : null;
 }
 
+/** Everything chosen by hand must be bought. */
+function canWear(worn: string, inventory: Inventory): boolean {
+    return splitGear(worn).every(id => id === '' || id === NO_GEAR || inventory.unlockedGear.indexOf(id) >= 0);
+}
+
 function readLoadout(s: Partial<Loadout>, inventory: Inventory): Loadout {
     const wanted = heroIdOrDefault(s.characterId);
     const hero = inventory.unlockedHeroes.indexOf(wanted) >= 0 ? wanted : DEFAULT_HERO_ID;
     const outfits: { [heroId: string]: string } = {};
     const worn = s.outfits || {};
     for (const id in worn) if (inventory.unlockedOutfits.indexOf(id + ':' + worn[id]) >= 0) outfits[id] = worn[id];
+    const gear: { [heroId: string]: string } = {};
+    const over = s.gear || {};
+    for (const id in over) {
+        const clean = joinGear(splitGear(over[id]));
+        if (clean && heroTierOf(id) && canWear(clean, inventory)) gear[id] = clean;
+    }
     return {
+        gear: gear,
         outfits: outfits,
         outfitId: outfits[hero] || DEFAULT_OUTFIT_ID,
         frameId: s.frameId || DEFAULT_FRAME_ID,
@@ -273,6 +292,8 @@ function buildProfile(nk: nkruntime.Nakama, userId: string): ProfileDto {
         skinId: p.loadout.skinId,
         outfits: p.loadout.outfits,
         unlockedOutfits: p.inventory.unlockedOutfits,
+        gear: p.loadout.gear,
+        unlockedGear: p.inventory.unlockedGear,
         frameId: p.loadout.frameId,
         titleId: p.loadout.titleId,
         bannerId: p.loadout.bannerId,
@@ -475,6 +496,34 @@ function rpcWearOutfit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
         if (id === hero + ':' + DEFAULT_OUTFIT_ID && heroTierOf(hero)) delete p.loadout.outfits[hero];
         else if (p.inventory.unlockedOutfits.indexOf(id) >= 0) p.loadout.outfits[hero] = id.split(':')[1];
         else throw error('outfit not unlocked', 9);
+        delete p.loadout.gear[hero];                      // the whole outfit, the way it looks in the shop
+        return { loadout: true };
+    });
+    return JSON.stringify(buildProfile(nk, ctx.userId!));
+}
+
+function rpcBuyGear(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+    requireUser(ctx);
+    const id = String(parsePayload(payload)['gearId'] || '');
+    if (!Object.prototype.hasOwnProperty.call(GEAR, id)) throw error('unknown gear', 3);
+    updatePlayer(nk, logger, ctx.userId!, p => {
+        if (p.inventory.unlockedGear.indexOf(id) >= 0) throw error('already owned', 6);
+        p.inventory.unlockedGear.push(id);
+        return { inventory: true, wallet: costOf(GEAR[id]), metadata: { reason: 'buy_gear', gearId: id } };
+    });
+    return JSON.stringify(buildProfile(nk, ctx.userId!));
+}
+
+/** gear: 'head,vest,pack,boots' for one hero; '' = as the outfit comes. */
+function rpcWearGear(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+    requireUser(ctx);
+    const req = parsePayload(payload) as { characterId?: string, gear?: string };
+    const hero = String(req.characterId || ''), worn = joinGear(splitGear(req.gear));
+    updatePlayer(nk, logger, ctx.userId!, p => {
+        if (p.inventory.unlockedHeroes.indexOf(hero) < 0) throw error('character not unlocked', 9);
+        if (!canWear(worn, p.inventory)) throw error('gear not unlocked', 9);
+        if (worn) p.loadout.gear[hero] = worn;
+        else delete p.loadout.gear[hero];
         return { loadout: true };
     });
     return JSON.stringify(buildProfile(nk, ctx.userId!));

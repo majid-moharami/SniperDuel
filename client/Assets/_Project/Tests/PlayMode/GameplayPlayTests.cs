@@ -5,6 +5,7 @@ using SniperDuel.App;
 using SniperDuel.Arena;
 using SniperDuel.Content;
 using SniperDuel.Gameplay;
+using SniperDuel.Meta;
 using SniperDuel.Protocol;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -58,6 +59,64 @@ namespace SniperDuel.Tests
             Assert.Less(body.bounds.center.y, startY - 0.2f, "the chunk must have come down");
             Assert.Greater(body.bounds.min.y, -0.1f, "the chunk must rest on the roof, not sink through it");
             Object.Destroy(arena.gameObject);
+        }
+
+        /// <summary>The phone starts the app with a camouflage outfit on: it must be worn again, and never be black.</summary>
+        [UnityTest]
+        public IEnumerator TheChosenOutfitIsBackAfterARestartAndNeverBlack()
+        {
+            const string ProfileKey = "sd.profile.v2";
+            string saved = PlayerPrefs.GetString(ProfileKey, "");
+            GameObject go = null;
+            try
+            {
+                var first = new MetaService(null);
+                first.Profile.Coins = 5000;
+                string hero = HeroCatalog.DefaultHeroId;
+                var buy = first.BuyOutfit(hero, "woodland");
+                while (!buy.IsCompleted) yield return null;
+                var wear = first.WearOutfit(hero, "woodland");
+                while (!wear.IsCompleted) yield return null;
+
+                // A new start: read from the phone, nothing painted yet, and the graphics card fails a few times.
+                var again = new MetaService(null);
+                Assert.AreEqual("woodland", again.Profile.OutfitOf(hero));
+                OutfitPainter.Forget();
+                OutfitPainter.Fail = 5;
+                go = Object.Instantiate(HeroLibrary.Prefab(hero));
+                var model = go.GetComponent<HeroModel>();
+                OutfitPainter.Dress(model, hero, again.Profile.OutfitOf(hero), null, GameContent.Load());
+                Assert.AreSame(model.ownOutfit, model.outfit[0].sharedMaterial, "their own clothes until the painting works");
+                yield return null;
+                // Opening the armoury hides the hero in the middle of it.
+                go.SetActive(false);
+                yield return null;
+                go.SetActive(true);
+                for (int i = 0; i < 120 && model.dressing != null; i++) yield return null;
+                Assert.IsNull(model.dressing, "painted in the end");
+                var tex = OutfitPainter.Painting(hero, "woodland");
+                Assert.IsNotNull(tex);
+                Assert.AreSame(tex, model.outfit[0].sharedMaterial.GetTexture("_BaseMap"));
+
+                var rt = RenderTexture.GetTemporary(64, 64, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                Graphics.Blit(tex, rt);
+                RenderTexture.active = rt;
+                var small = new Texture2D(64, 64, TextureFormat.RGBA32, false);
+                small.ReadPixels(new Rect(0, 0, 64, 64), 0, 0);
+                RenderTexture.active = null;
+                RenderTexture.ReleaseTemporary(rt);
+                float light = 0f;
+                foreach (var c in small.GetPixels()) light += c.grayscale / 4096f;
+                Object.Destroy(small);
+                Assert.Greater(light, 0.12f, "the clothes are not black");
+            }
+            finally
+            {
+                OutfitPainter.Fail = 0;
+                if (go != null) Object.Destroy(go);
+                PlayerPrefs.SetString(ProfileKey, saved);
+                PlayerPrefs.Save();
+            }
         }
 
         [UnityTest]

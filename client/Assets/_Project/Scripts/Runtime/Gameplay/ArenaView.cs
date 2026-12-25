@@ -111,7 +111,7 @@ namespace SniperDuel.Gameplay
                 if (cosmetic)
                 {
                     wall.Collapse(-result.WorldNormal * 1.6f, result.WorldPoint);
-                    Sfx.Play("wall_break", 1f, result.WorldPoint);
+                    Sfx.Play(UnityEngine.Random.value < 0.5f ? "wall_break" : "wall_break_2", 1f, result.WorldPoint);
                     Fx.Instance?.Collapse(wall.transform.position);
                 }
             }

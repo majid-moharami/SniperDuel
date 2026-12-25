@@ -3,7 +3,7 @@
 1v1 online destructible-cover shooter. Unity client in `client/`, Nakama TypeScript server in `server/`. Read `docs/ARCHITECTURE.md` before changing gameplay or protocol.
 
 ## Invariants
-- **Rules live twice:** `server/src/match.ts` (online authority) and `client/Assets/_Project/Scripts/Core/Rules/DuelAuthority.cs` (offline authority). Keep them in sync. The same goes for `config.ts` ↔ `DuelConfig.cs`/`WeaponCatalog.cs`, `arena.ts` ↔ `ArenaLayouts.cs`/`MoveRules.cs`, `protocol.ts` ↔ `Protocol/*.cs`, and `meta.ts` ↔ `Core/Meta/Economy.cs`/`ProfileStyle.cs`.
+- **Rules live twice:** `server/src/match.ts` (online authority) and `client/Assets/_Project/Scripts/Core/Rules/DuelAuthority.cs` (offline authority). Keep them in sync. The same goes for `config.ts` ↔ `DuelConfig.cs`/`WeaponCatalog.cs`, `arena.ts` ↔ `ArenaLayouts.cs`/`MoveRules.cs`, `protocol.ts` ↔ `Protocol/*.cs`, and `meta.ts` ↔ `Core/Meta/Economy.cs`/`ProfileStyle.cs`/`Gear.cs`.
 - Wire format: camelCase JSON (`Wire` helper in C#). New fields must be added on both sides.
 - Anything that must match across clients (wall carving, chunk ids) uses integer maths and `DeterministicRandom`, never `UnityEngine.Random`.
 - Gameplay code talks only to `MatchSession`. Never call Nakama from gameplay classes.
@@ -14,7 +14,7 @@
 - Laser, bullets and bot shots all go through `ShotCaster`. Never add a second ray for any of them.
 - No cover takes more than three bullets and none stops one; nothing on screen may reveal where a hidden player is.
 - Sounds, music, textures, UI shapes and the app icon come from `tools/media` (`node verify.js` checks them). Change the generator, not the file.
-- The repo is public: the art pack's models, textures and anything baked or rendered from them (portraits, map pictures, `Resources/Weapons`, `Resources/OutfitMaps`) are git-ignored. Don't commit them.
+- The repo is public: the art pack's models, textures and anything baked or rendered from them (portraits, map pictures, `Resources/Weapons`, `Resources/OutfitMaps`, `Baked`) are git-ignored. Don't commit them.
 
 ## Tooling
 - Unity: `F:\GameDev\Unity\Editors\6000.3.30f1\Editor\Unity.exe`

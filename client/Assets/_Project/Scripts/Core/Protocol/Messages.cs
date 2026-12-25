@@ -34,6 +34,7 @@ namespace SniperDuel.Protocol
         public string CharacterId;
         public string SkinId;       // rifle paint
         public string OutfitId;     // clothes; null or "original" = the hero's own
+        public string Gear;         // worn over them: "head,vest,pack,boots", see GearCatalog
         public string FrameId;      // profile picture frame
         public bool IsBot;
         public bool Connected = true;

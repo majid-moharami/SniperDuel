@@ -18,6 +18,7 @@ The repository is public, so the pack's models and textures (`*.fbx`, `*.png` un
 | `Resources/Portraits/<Name>.png` | rendered from the hero prefab; used in shop, HUD and versus card |
 | `Resources/Maps/<id>.jpg` | picture of each map for the menus |
 | `Resources/Weapons/Scout.asset` | the pack's rifle with a full-length stock |
+| `Baked/Heroes/*.asset` | hero meshes without the pack's boots, with long trousers for those who wear shorts; git-ignored, delete the `Baked` folder to rebuild |
 | `Resources/OutfitMaps/<Name>.bytes` | body position per texel, for painting outfits |
 | `Resources/GameContent.asset` | props, effects, surfaces, rifle skins and the light/sky/walls of each arena |
 | `Materials/M_*.mat` | floors, walls, water, lava, skies and skyline (`_Project/Textures`) |
@@ -28,7 +29,8 @@ The repository is public, so the pack's models and textures (`*.fbx`, `*.png` un
 
 - **Hero:** add the model to the pack folder, then add one line to `HeroCatalog` (`Core/Meta/Economy.cs`) and the same hero to `server/src/config.ts`. Heroes are cosmetic: all share the hitboxes in `Content/Character_Body.asset`.
 - **Rifle:** new `WeaponDefinition` in `Content/`, stats in `WeaponCatalog.cs` **and** `config.ts`, shape and hold points in `RifleFactory`, a `shot_<name>` in `gen_battle.js`.
-- **Outfit:** price in `ProfileStyle.cs` **and** `config.ts`, colours and pattern in `OutfitPainter`, worn pieces in `OutfitGear`.
+- **Outfit:** price in `ProfileStyle.cs` **and** `config.ts`, colours and pattern in `OutfitPainter`; its `Set` names the gear that comes with it.
+- **Gear:** name and price in `Core/Meta/Gear.cs` **and** `GEAR` in `config.ts`, shape in `GearModels` or `BootModels`. Its picture is taken by the game.
 - **Prop kind:** size and health in `ArenaLayouts.cs` **and** `arena.ts`, art in `ArtBuilder.FillContent`.
 - **Arena:** layout in both arena files, look (sun, sky, walls, floor) in `ArtBuilder.FillContent`, scenery in `Places` or `Scenery`, an `ambience_<id>` in `gen_ambience.js`. Delete its picture in `Resources/Maps` after changing it.
 

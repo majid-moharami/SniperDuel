@@ -122,12 +122,77 @@ const HERO_TIERS: { [tier: string]: HeroTier } = {
 const OUTFITS: { [id: string]: Price } = {
     arctic: { coins: 400, gems: 0 },
     recon: { coins: 400, gems: 0 },
+    desert: { coins: 400, gems: 0 },
+    woodland: { coins: 500, gems: 0 },
+    airborne: { coins: 500, gems: 0 },
+    field: { coins: 700, gems: 0 },
+    urban: { coins: 700, gems: 0 },
+    tiger: { coins: 800, gems: 0 },
+    naval: { coins: 800, gems: 0 },
     night: { coins: 900, gems: 0 },
     racer: { coins: 900, gems: 0 },
+    breacher: { coins: 1200, gems: 0 },
+    ghillie: { coins: 0, gems: 30 },
     royal: { coins: 0, gems: 40 },
     cyber: { coins: 0, gems: 60 },
 };
 const DEFAULT_OUTFIT_ID = 'original';
+
+/** Equipment over the outfit, owned for all heroes. The first part of the id is the slot. */
+const GEAR: { [id: string]: Price } = {
+    head_boonie: { coins: 200, gems: 0 },
+    head_beanie: { coins: 200, gems: 0 },
+    head_beret: { coins: 250, gems: 0 },
+    head_cap: { coins: 300, gems: 0 },
+    head_field: { coins: 400, gems: 0 },
+    head_ballistic: { coins: 600, gems: 0 },
+    head_ghillie: { coins: 700, gems: 0 },
+    head_breacher: { coins: 800, gems: 0 },
+    head_nvg: { coins: 1000, gems: 0 },
+    head_race: { coins: 600, gems: 0 },
+    head_crown: { coins: 0, gems: 25 },
+    head_visor: { coins: 0, gems: 30 },
+    vest_recon: { coins: 300, gems: 0 },
+    vest_rig: { coins: 400, gems: 0 },
+    vest_carrier: { coins: 600, gems: 0 },
+    vest_ghillie: { coins: 700, gems: 0 },
+    vest_heavy: { coins: 1000, gems: 0 },
+    pack_hydration: { coins: 250, gems: 0 },
+    pack_assault: { coins: 350, gems: 0 },
+    pack_drag: { coins: 450, gems: 0 },
+    pack_radio: { coins: 500, gems: 0 },
+    pack_ruck: { coins: 600, gems: 0 },
+    pack_cape: { coins: 0, gems: 25 },
+    pack_cyber: { coins: 0, gems: 30 },
+    boots_combat: { coins: 200, gems: 0 },
+    boots_desert: { coins: 250, gems: 0 },
+    boots_jungle: { coins: 250, gems: 0 },
+    boots_winter: { coins: 350, gems: 0 },
+    boots_mountain: { coins: 400, gems: 0 },
+    boots_tactical: { coins: 400, gems: 0 },
+    boots_armoured: { coins: 700, gems: 0 },
+    boots_racer: { coins: 500, gems: 0 },
+    boots_royal: { coins: 0, gems: 20 },
+    boots_cyber: { coins: 0, gems: 25 },
+};
+const GEAR_SLOTS = ['head', 'vest', 'pack', 'boots'];
+/** In place of an id: nothing in this slot. Empty = what belongs to the outfit. */
+const NO_GEAR = 'none';
+
+/** Cleans 'head,vest,pack,boots': anything unknown or in the wrong slot reads as empty. */
+function splitGear(worn: string | undefined): string[] {
+    const parts = String(worn || '').split(',');
+    return GEAR_SLOTS.map((slot, i) => {
+        const id = parts[i] || '';
+        const ok = id === NO_GEAR ? slot !== 'boots' : Object.prototype.hasOwnProperty.call(GEAR, id) && id.indexOf(slot + '_') === 0;
+        return ok ? id : '';
+    });
+}
+
+function joinGear(parts: string[]): string {
+    const s = parts.join(',');
+    return s === ',,,' ? '' : s;
+}
 
 /** Profile picture frames open with bestTrophies, titles with lifetime stats. Banner colours are free. */
 const FRAMES: { [id: string]: number } = { steel: 0, silver: 200, gold: 500, platinum: 900, diamond: 1400, legend: 2000 };

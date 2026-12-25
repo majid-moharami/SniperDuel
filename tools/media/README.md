@@ -12,7 +12,7 @@ node tools/media/gen_music.js              # music_menu, music_duel, win, lose
 node tools/media/gen_ambience.js           # one 14 s loop per map
 node tools/media/gen_audio.js              # interface and gadgets
 node tools/media/gen_textures.js           # out/Textures/*_C.png and *_N.png
-node tools/media/gen_details.js            # out/Textures/details.png, 16 surface layers for the Kit shader
+node tools/media/gen_details.js            # out/Textures/details.png, 20 surface layers for the Kit shader
 node tools/media/gen_ui.js                 # out/UI/*.png
 node tools/media/gen_icon.js               # out/Icon: icon.png and the two layers of Android's adaptive icon
 node tools/media/verify.js                 # peaks, clicks, loop seams, texture seams, missing files
@@ -27,8 +27,10 @@ Sound, ambience, music and texture scripts take names to redo only those (`gen_b
   responses (city, valley, close walls), and loud sounds pass a limiter. Loops are seamless; don't use MP3, its padding breaks them.
 - **A shot** is built the way it happens: blast wave, its bounce off the ground, roar of the gas, crack of the bullet, action of
   the rifle, echo of the place. Each rifle sets calibre, crack, brightness, place and handling.
+- **Breaking things** (`lib/debris.js`) are hundreds of separate bodies: each is struck, rings in a dozen unrelated modes that die at
+  once, crunches, bounces and has its own place between the ears. Single `brick_*` and `plank_*` are played when a piece lands.
 - **Textures:** 512x512, tile in both directions. `_C` is sRGB colour. `_N` is a +Y (Unity/OpenGL) normal map.
-- **UI:** `icon_*` are white with a dark outline, `color_*` are full colour, `wear_*` are the three layers of an outfit card, and the
+- **UI:** `icon_*` are white with a dark outline, `color_*` are full colour, and the
   shapes (`btn`, `card`, `frame`, `pill`, `ribbon`...) are grey-shaded, so tint them. Unity gets the 9-slice borders from
   `ProjectImport` in `ArtBuilder.cs`. How they are used: [docs/DESIGN_SYSTEM.md](../../docs/DESIGN_SYSTEM.md).
 - **Icon:** ray-marched distance functions, about two minutes at full size. `gen_icon.js 400` gives a quick preview.

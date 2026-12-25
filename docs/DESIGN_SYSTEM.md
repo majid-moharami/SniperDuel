@@ -31,11 +31,17 @@ Tiers (`UIFactory.Tier`): starter grey, common blue, rare green, epic purple, le
 ## Pieces
 `Button` (label, optional icon), `RoundButton` (icon), `CardButton` (a card that can be pressed), `Card`, `Pill`, `Ribbon` (announcements), `Window` (clipped picture), `Tabs`, `Meter`, `Slider`, `InputField`, `ScrollGrid`, `Badge` (something waits here), `Amount` (icon and number), `Money`. `AvatarView` and `PlayerCard` show a player with picture and frame wherever players appear.
 
+## Behaviour
+- **One tap wears it.** Tapping an owned item puts it on. Tapping one that is not owned tries it on; the button then shows the price. If the money is short, the button says how much is missing.
+- **Pages remember** the tab they were on and scroll to what is in use.
+- **Back always works:** arrow and Android back button do the same (`MenuShell.Back`). In the lobby, back asks for a second press before leaving; in a duel it opens the leave question.
+- **The camera shows what is being chosen:** head, chest, back or feet.
+
 ## Layout
 The canvas is 1080 wide with 28 px side margins (`Edge`) and 14 px gaps (`Gap`), inside the safe area. Place things in pixels with `Top`, `Bottom`, `Inset` and `Box`. Touch targets are at least 90 px. Cards in one row have the same height and, when they do the same job, the same width. Pages that hide the 3D scene use `Backdrop` (scope-mark wallpaper with a soft light) and fill tall phones by growing their rows.
 
 ## Motion
-`Reveal` lets cards rise in, one after another. `PressScale` sinks buttons. Ribbons unroll. Menu motion runs in real time and stays under half a second.
+Pages slide in from the side they lie on (`PageMotion`), and the marker of `Tabs` glides. `Reveal` lets cards rise in, one after another. `PressScale` sinks buttons. Ribbons unroll. Menu motion runs in real time and stays under half a second.
 
 ## Duel controls
 | Hiding | Shooting |

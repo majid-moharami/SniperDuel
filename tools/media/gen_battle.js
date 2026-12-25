@@ -7,6 +7,7 @@ const { rng, hashString, clamp, lerp } = require('./lib/util');
 const S = require('./lib/synth');
 const { convolve, place, inPlace, limit, writeStereo } = require('./lib/space');
 const { SR, TAU, buf, filter, mixInto, burst, modes, drop, drive } = S;
+const { stage, put, touch, thud, tumble, gravel, billow } = require('./lib/debris');
 
 const sounds = {}, only = process.argv.slice(2);
 const def = (name, draw) => { sounds[name] = () => draw(rng(hashString(name)), name); };
@@ -105,32 +106,62 @@ def('shot_glacier', rifle({ caliber: 1.05, crack: 1.5, bright: 12500, wet: 3.2, 
 def('shot_dragon', rifle({ caliber: 1.35, crack: 0.7, bright: 8000, wet: 2.8, bark: 520, len: 2.4, drive: 3.4, squeeze: 2.4, release: 0.2, extra: (d, r) => { // a tongue of fire behind every round
   roar(d, r, { t: 0.02, attack: 0.05, decay: 0.2, amp: 1.1, from: 2600, to: 240, fall: 0.22, rough: 0.95, grain: 46 }); scatter(d, r, { from: 0.08, to: 0.9, count: 70, f: 2600, amp: 0.4, decay: 0.002, q: 2 }); } }));
 
-function boom(size) {
+/** Stereo in, stereo out: the open place around a sound. */
+const outdoors = (ears, r, o, wet) => ears.map((e) => { const w = convolve(e, place(r, { skew: 0.15, ...o })); return e.map((v, i) => v + w[i] * wet); });
+const bell = (r, middle, spread) => middle + spread * (r() + r() + r() - 1.5);
+
+/**
+ * An explosion. The shock is so fast and strong that microphone and ear are overloaded; then the fireball grows in
+ * several pushes and heaves, the ground shakes, the bang rolls back from the distance, and everything that flew up
+ * comes down again.
+ */
+function boom(far) {
   return (r, name) => {
-    const len = 3.4; let d = buf(len);
-    blast(d, 0, 0.004 * size, 2.4, 1.1); blast(d, 0.0031, 0.006 * size, 1.4); blast(d, 0.001, 0.021 * size, 1.8);
-    roar(d, r, { attack: 0.001, decay: 0.055, amp: 2.6, from: 12000, to: 700, fall: 0.03, rough: 0.9, grain: 700 });
-    roar(d, r, { t: 0.01, attack: 0.012, decay: 0.26 * size, amp: 2.4, from: 2600, to: 150, fall: 0.16, rough: 0.9, grain: 60 });
-    drop(d, { f0: 95, f1: 29, fall: 0.11, decay: 0.34 * size, amp: 2.4 });
-    burst(d, r, { t: 0.002, decay: 0.07, amp: 1.7, type: 'bp', f: 380, q: 0.9 });
-    d = drive(d, 4);
-    const rubble = buf(len);
-    scatter(rubble, r, { from: 0.28, to: 2.4, count: 190, f: 1300, amp: 0.3, decay: 0.008, bias: 1.4, spread: 1.3 });
-    for (let k = 0; k < 16; k++) { const t = 0.35 + 1.4 * r() ** 1.3; burst(rubble, r, { t, decay: 0.02, amp: 0.3 * (1 - t / 2.4), type: 'lp', f: 420 }); }
-    roar(rubble, r, { t: 0.05, attack: 0.12, decay: 0.55 * size, amp: 0.55, from: 700, to: 90, fall: 0.6, rough: 1, grain: 24 });
-    const near = inPlace(d.map((v, i) => v + rubble[i]), r, CLOSE, 0.9), wide = [0, 1].map(() => convolve(d, place(r, { ...VALLEY, len: 3 })));
-    writeStereo(name, limit(near.map((e, k) => e.map((v, i) => v + wide[k][i] * 2.4)), { drive: 3.8, release: 0.36 }), { peak: -1, fade: 0.35 });
+    const len = far ? 4.2 : 4, ears = stage(len), hot = stage(len);
+    if (!far) for (const e of hot) { blast(e, 0, 0.0011, 3.4); blast(e, 0.0009, 0.0036, 3, 1.1); }
+    for (const e of hot) blast(e, 0.001, 0.02, 2.6, 0.9);
+    // Fire: a first tearing burst, then the ball opening in pushes.
+    billow(hot, r, { attack: 0.001, decay: 0.05, amp: far ? 1.4 : 4.2, from: far ? 2600 : 15000, to: 900, fall: 0.05, heave: 420, depth: 0.95 });
+    for (const [t, g, d] of [[0.012, 1, 0.12], [0.055, 0.85, 0.16], [0.12, 0.7, 0.24], [0.23, 0.45, 0.34]]) billow(hot, r, { t, attack: 0.012 + t * 0.2, decay: d, amp: g * 3.4, from: (far ? 900 : 3400) / (1 + t * 4), to: 170, fall: 0.14, heave: 34, depth: 0.85 });
+    // Bass as moving air, not as a tone.
+    billow(hot, r, { attack: 0.006, decay: 0.34, amp: 9, from: 120, to: 55, fall: 0.25, hp: 24, heave: 11, depth: 0.5, width: 0.2 });
+    // Overload each ear: this is what makes a small speaker sound big.
+    const loud = hot.map((e) => { const y = drive(e.map((v) => v * 0.9 + 0.12 * Math.abs(v)), 5); let m = 0; return y.map((v) => { m += (v - m) * 0.002; return v - m; }); });
+    ears.forEach((e, k) => mixInto(e, loud[k], 0, 1));
+    // Smoke and pressure rolling on.
+    billow(ears, r, { t: 0.08, attack: 0.2, decay: 0.75, amp: far ? 1.5 : 1.1, from: 520, to: 120, fall: 0.9, heave: 9, depth: 0.9 });
+    const rain = stage(len);
+    if (!far) {
+      for (let k = 0; k < 26; k++) tumble(rain, r, { t: 0.4 + 2 * r() ** 1.5, size: 0.06 + 0.16 * r() ** 2, amp: 0.2 + 0.35 * r(), stuff: r() < 0.7 ? 'brick' : 'tile', pan: r() * 1.8 - 0.9 });
+      gravel(rain, r, { count: 260, when: () => 0.3 + 3 * r() ** 1.6, amp: 0.3, until: 3.5 });
+    }
+    const wide = [0, 1].map((k) => convolve(loud[k], place(r, { ...VALLEY, len: 3.6, skew: 0.2 })));
+    writeStereo(name, limit(outdoors(ears, r, CLOSE, 0.5).map((e, k) => e.map((v, i) => v * (1 + 1.1 * Math.exp(-i / SR / 0.09)) + wide[k][i] * (far ? 2.6 : 1.5) * Math.min(1, i / SR / 0.25) + rain[k][i])), { drive: far ? 2 : 1.7, release: 0.12, knee: 0.7 }), { peak: -1, fade: 0.4 });
   };
 }
-def('explosion', boom(1));
-def('explosion_far', boom(1.35));
+def('explosion', boom(false));
+def('explosion_far', boom(true));
+
+/** Falling pieces of their own, played when one really lands. */
+const piece = (stuff, size, bounces) => (r, name) => {
+  const ears = stage(0.7);
+  tumble(ears, r, { t: 0.001, size, amp: 1, stuff, pan: 0.1, bounces });
+  gravel(ears, r, { count: stuff === 'wood' ? 0 : 9, when: () => 0.01 + 0.3 * r() ** 1.5, amp: 0.28 });
+  writeStereo(name, limit(outdoors(ears, r, CLOSE, 0.35), { drive: 1.3, release: 0.06 }), { peak: -3, fade: 0.35 });
+};
+[0.21, 0.26, 0.17, 0.3, 0.23].forEach((s, i) => def('brick_' + (i + 1), piece('brick', s, i % 3)));
+[0.45, 0.62, 0.38].forEach((s, i) => def('plank_' + (i + 1), piece('wood', s, 1 + (i % 2))));
 
 /** Impacts share one small outdoor space so they belong together. */
 const hit = (len, draw, { wet = 0.8, squeeze = 1.9, peak = -2 } = {}) => (r, name) => { const d = buf(len); const y = draw(d, r) || d; writeStereo(name, limit(inPlace(y, r, CLOSE, wet), { drive: squeeze, release: 0.09 }), { peak, fade: 0.3 }); };
-def('impact_concrete', hit(0.9, (d, r) => {
-  blast(d, 0, 0.0007, 2.2); burst(d, r, { decay: 0.007, amp: 2, type: 'hp', f: 1900 }); roar(d, r, { decay: 0.03, amp: 1.5, from: 5200, to: 700, fall: 0.012, grain: 900 });
-  drop(d, { f0: 210, f1: 88, fall: 0.02, decay: 0.032, amp: 1 }); scatter(d, r, { from: 0.02, to: 0.6, count: 95, f: 2300, amp: 1, decay: 0.004, spread: 1.1 });
-  burst(d, r, { t: 0.01, attack: 0.03, decay: 0.12, amp: 0.25, type: 'bp', f: 2600, q: 0.5 }); }));
+def('impact_concrete', (r, name) => { // the bullet bites, a puff of brick dust, chips on the ground
+  const ears = stage(1);
+  for (const e of ears) { blast(e, 0, 0.0005, 1.8); burst(e, r, { decay: 0.004, amp: 1.3, type: 'hp', f: 2600 }); }
+  put(ears, touch(r, 0.16, 1, 'brick'), 0, 1.3, 0); put(ears, touch(r, 0.07, 1, 'stone'), 0.0012, 0.9, 0.2); put(ears, thud(r, 0.2, 130), 0, 0.8, 0);
+  billow(ears, r, { attack: 0.002, decay: 0.035, amp: 1.1, from: 7000, to: 900, fall: 0.03, heave: 300, depth: 0.8 });
+  gravel(ears, r, { count: 46, when: () => 0.05 + 0.6 * r() ** 1.3, amp: 0.42, until: 0.8 });
+  writeStereo(name, limit(outdoors(ears, r, CLOSE, 0.5), { drive: 1.7, release: 0.07 }), { peak: -2, fade: 0.3 });
+});
 def('impact_wood', hit(0.7, (d, r) => {
   blast(d, 0, 0.0008, 1.6); modes(d, 0, [[173, 0.03, 1], [391, 0.022, 0.9], [702, 0.016, 0.7], [1130, 0.011, 0.5], [1810, 0.008, 0.35]], 1);
   burst(d, r, { decay: 0.007, amp: 1.5, type: 'bp', f: 2300, q: 0.6 }); for (let k = 0; k < 7; k++) burst(d, r, { t: 0.004 + 0.05 * r(), decay: 0.003, amp: 0.9 * r(), type: 'bp', f: 1400 + 1800 * r(), q: 2.4 }); // splitting fibres
@@ -146,13 +177,64 @@ def('impact_sand', hit(0.7, (d, r) => {
 def('impact_body', hit(0.5, (d, r) => {
   drop(d, { f0: 185, f1: 64, fall: 0.024, decay: 0.05, amp: 1.5 }); roar(d, r, { attack: 0.001, decay: 0.02, amp: 1.5, from: 2600, to: 420, fall: 0.012 }); burst(d, r, { t: 0.006, attack: 0.004, decay: 0.03, amp: 0.7, type: 'bp', f: 820, q: 1.1 });
   burst(d, r, { t: 0.02, attack: 0.01, decay: 0.03, amp: 0.3, type: 'bp', f: 3200, q: 0.7 }); }, { wet: 0.4 }));
-def('prop_break', hit(1.6, (d, r) => {
-  blast(d, 0, 0.002, 1.6); for (let k = 0; k < 12; k++) { const t = 0.16 * r() ** 1.5; modes(d, t, [[150 + 260 * r(), 0.03, 0.6], [520 + 600 * r(), 0.018, 0.5], [1300 + 900 * r(), 0.009, 0.35]], 1 - t * 3); burst(d, r, { t, decay: 0.005, amp: 1.1 * (1 - t * 3), type: 'bp', f: 1900 + 1500 * r(), q: 1.2 }); }
-  drop(d, { f0: 140, f1: 55, fall: 0.04, decay: 0.09, amp: 1.2 }); scatter(d, r, { from: 0.05, to: 1.1, count: 60, f: 620, amp: 1.3, decay: 0.014, q: 2, bias: 1.5 }); scatter(d, r, { from: 0.05, to: 1.3, count: 170, f: 2200, amp: 0.7, decay: 0.004, bias: 1.4, spread: 1 }); }, { squeeze: 2.2 }));
-def('wall_break', hit(2.2, (d, r) => { // a wall coming down: the crack, slabs hitting the ground, gravel, dust
-  blast(d, 0, 0.003, 2); roar(d, r, { decay: 0.09, amp: 1.8, from: 4200, to: 260, fall: 0.05, grain: 300 }); drop(d, { f0: 120, f1: 42, fall: 0.05, decay: 0.14, amp: 1.8 });
-  for (let k = 0; k < 15; k++) { const t = 0.08 + 0.95 * r() ** 1.25, g = 1.3 * (1 - t * 0.75) * (0.4 + 0.6 * r()); drop(d, { t, f0: 160 + 60 * r(), f1: 60, fall: 0.02, decay: 0.045, amp: g }); burst(d, r, { t, decay: 0.022, amp: g * 1.2, type: 'bp', f: 420 + 700 * r(), q: 0.8 }); burst(d, r, { t, decay: 0.004, amp: g, type: 'hp', f: 2400 }); }
-  scatter(d, r, { from: 0.05, to: 1.8, count: 330, f: 1900, amp: 0.65, decay: 0.005, spread: 1.2, bias: 1.3 }); roar(d, r, { t: 0.1, attack: 0.16, decay: 0.35, amp: 0.45, from: 3000, to: 900, fall: 0.5, rough: 0.5 }); }, { squeeze: 2.6, wet: 1.2 }));
+def('prop_break', (r, name) => { // boards crack one after another, split along the grain and clatter to the ground
+  const ears = stage(1.9);
+  for (const e of ears) blast(e, 0, 0.0016, 1.1);
+  for (let k = 0; k < 11; k++) {
+    const t = 0.12 * r() ** 1.6, g = 1.1 - t * 4, pan = r() * 1.2 - 0.6;
+    put(ears, touch(r, 0.25 + 0.5 * r(), 1, 'wood'), t, g, pan);
+    for (let s = 0; s < 7; s++) put(ears, touch(r, 0.05 + 0.06 * r(), 1, 'wood'), t + 0.035 * r(), g * 0.5 * r(), pan); // splinters
+  }
+  put(ears, thud(r, 0.5, 100), 0.002, 1.2, 0);
+  for (let k = 0; k < 13; k++) tumble(ears, r, { t: bell(r, 0.42, 0.2), size: 0.22 + 0.5 * r(), amp: 0.35 + 0.45 * r(), stuff: 'wood', pan: r() * 1.6 - 0.8 });
+  gravel(ears, r, { count: 60, when: () => 0.1 + 1.1 * r() ** 1.3, amp: 0.28, stuff: 'wood', from: 0.03, to: 0.12, until: 1.5 });
+  billow(ears, r, { t: 0.02, attack: 0.06, decay: 0.14, amp: 0.22, from: 3200, to: 700, fall: 0.2 });
+  writeStereo(name, limit(outdoors(ears, r, CLOSE, 0.45), { drive: 1.9, release: 0.1 }), { peak: -1.5, fade: 0.3 });
+});
+def('prop_break_stone', (r, name) => { // one block: a dull crack, big lumps, a little rubble
+  const ears = stage(1.9);
+  for (const e of ears) blast(e, 0, 0.0018, 1.3);
+  for (let k = 0; k < 12; k++) { const t = 0.09 * r() ** 1.7; put(ears, touch(r, 0.12 + 0.45 * r(), 1, 'stone'), t, 1.1 - t * 5, r() * 1.2 - 0.6); }
+  billow(ears, r, { attack: 0.001, decay: 0.05, amp: 1, from: 5200, to: 420, fall: 0.05, heave: 260, depth: 0.9 });
+  put(ears, thud(r, 0.7, 85), 0.002, 1.6, 0);
+  for (let k = 0; k < 12; k++) tumble(ears, r, { t: Math.max(0.12, bell(r, 0.38, 0.2)), size: 0.16 + 0.3 * r(), amp: 0.4 + 0.5 * r(), stuff: 'stone', pan: r() * 1.6 - 0.8 });
+  gravel(ears, r, { count: 190, when: () => 0.06 + 1.2 * r() ** 1.4, amp: 0.32, until: 1.6 });
+  writeStereo(name, limit(outdoors(ears, r, CLOSE, 0.5), { drive: 1.9, release: 0.12 }), { peak: -1.5, fade: 0.3 });
+});
+def('prop_break_metal', (r, name) => { // sheet and frame give way, then clang down
+  const ears = stage(2);
+  for (const e of ears) blast(e, 0, 0.0014, 1.4);
+  for (let k = 0; k < 7; k++) { const t = 0.1 * r() ** 1.6; put(ears, touch(r, 0.4 + 0.7 * r(), 0.9, 'metal'), t, 0.9 - t * 4, r() - 0.5); put(ears, touch(r, 0.15, 1, 'stone'), t, 0.5, 0); }
+  put(ears, thud(r, 0.7, 95), 0.002, 1.5, 0);
+  for (let k = 0; k < 9; k++) tumble(ears, r, { t: bell(r, 0.42, 0.2), size: 0.3 + 0.6 * r(), amp: 0.25 + 0.35 * r(), stuff: 'metal', pan: r() * 1.6 - 0.8, bounces: 2 });
+  gravel(ears, r, { count: 26, when: () => 0.15 + 1.1 * r() ** 1.3, amp: 0.2, stuff: 'metal', from: 0.04, to: 0.1, until: 1.5 });
+  writeStereo(name, limit(outdoors(ears, r, CLOSE, 0.5), { drive: 1.8, release: 0.1 }), { peak: -1.5, fade: 0.35 });
+});
+def('prop_break_sand', (r, name) => { // bags, straw, tyres: a heavy flop and a long pour
+  const ears = stage(1.7);
+  for (const [t, g] of [[0, 1.6], [0.16, 0.9], [0.27, 1.1], [0.41, 0.7], [0.58, 0.45]]) { put(ears, thud(r, 0.5 + 0.4 * r(), 100), t, g * 1.4, r() - 0.5); billow(ears, r, { t, attack: 0.003, decay: 0.035, amp: g * 0.8, from: 1900, to: 400, fall: 0.03, heave: 200, depth: 0.7 }); }
+  billow(ears, r, { t: 0.05, attack: 0.12, decay: 0.24, amp: 0.45, from: 6500, to: 2600, fall: 0.5, hp: 900, heave: 60, depth: 0.6 });
+  gravel(ears, r, { count: 240, when: () => 0.05 + 1.1 * r() ** 1.2, amp: 0.13, from: 0.006, to: 0.014, until: 1.5 });
+  writeStereo(name, limit(outdoors(ears, r, CLOSE, 0.35), { drive: 1.6, release: 0.1 }), { peak: -2, fade: 0.3 });
+});
+/** A wall coming down: it cracks through, grinds, and its bricks arrive in one heap with stragglers, gravel and dust. */
+const fallen = (bricks, late) => (r, name) => {
+  const len = 2.9, ears = stage(len);
+  for (const e of ears) { blast(e, 0, 0.0022, 1.5); }
+  for (let k = 0; k < 22; k++) { const t = 0.13 * r() ** 1.7; put(ears, touch(r, 0.07 + 0.3 * r(), 1, r() < 0.5 ? 'brick' : 'stone'), t, 1.15 - t * 4, r() * 1.2 - 0.6); }
+  billow(ears, r, { attack: 0.001, decay: 0.07, amp: 1.3, from: 6500, to: 500, fall: 0.05, heave: 260, depth: 0.9 });
+  put(ears, thud(r, 0.8, 80), 0.002, 1.8, 0);
+  for (let k = 0; k < 90; k++) put(ears, touch(r, 0.1 + 0.2 * r(), 0.3, 'stone'), 0.04 + 0.4 * r(), 0.3 * r(), r() * 1.4 - 0.7); // grinding
+  for (let k = 0; k < bricks; k++) tumble(ears, r, { t: Math.max(0.1, bell(r, late, 0.26)), size: 0.14 + 0.16 * r(), amp: 0.4 + 0.55 * r(), stuff: r() < 0.8 ? 'brick' : 'tile', pan: r() * 1.8 - 0.9 });
+  for (let k = 0; k < 6; k++) { const t = bell(r, late - 0.03, 0.14), pan = r() - 0.5; put(ears, touch(r, 0.45 + 0.5 * r(), 0.9, 'stone'), t, 1.3, pan); put(ears, thud(r, 1, 70), t, 1.7, pan * 0.3); }
+  for (let k = 0; k < 9; k++) tumble(ears, r, { t: 0.95 + 0.9 * r() ** 1.4, size: 0.1 + 0.12 * r(), amp: 0.16 + 0.22 * r(), pan: r() * 1.8 - 0.9 }); // stragglers
+  gravel(ears, r, { count: 420, when: () => (r() < 0.6 ? Math.max(0.05, bell(r, late + 0.1, 0.3)) : 0.3 + 2 * r() ** 1.5), amp: 0.32, until: 2.5 });
+  billow(ears, r, { t: 0.12, attack: 0.25, decay: 0.3, amp: 3.2, from: 130, to: 70, fall: 0.4, hp: 28, heave: 16 });    // the ground
+  billow(ears, r, { t: 0.15, attack: 0.3, decay: 0.45, amp: 0.3, from: 3600, to: 700, fall: 0.6, hp: 250, heave: 18 }); // the dust
+  writeStereo(name, limit(outdoors(ears, r, CLOSE, 0.6), { drive: 2, release: 0.16 }), { peak: -1, fade: 0.35 });
+};
+def('wall_break', fallen(40, 0.36));
+def('wall_break_2', fallen(48, 0.42));
 def('bullet_fly', (r, name) => { // slow motion: air tearing past, pitched down, swelling towards the hit
   const len = 1.5, d = buf(len), n = new Float64Array(d.length).map(() => r() * 2 - 1), a = filter(n, 'bp', (t) => 420 + 900 * (t / len) ** 2, 2.2), b = filter(n, 'bp', (t) => 1500 + 3600 * (t / len) ** 3, 3); let p = 0;
   for (let i = 0; i < d.length; i++) { const t = i / SR, u = t / len; p += (TAU * (46 + 26 * u)) / SR; d[i] = (a[i] * 1.3 + b[i] * 0.6 * (0.7 + 0.3 * Math.sin(TAU * (11 + 22 * u) * t))) * (0.15 + u ** 2) + Math.sin(p) * 0.5 * (0.35 + 0.65 * u) * Math.min(1, t / 0.1); }

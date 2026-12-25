@@ -1,10 +1,10 @@
 'use strict';
-// Surface details for everything built in code (rifles, cover, scenery): 16 tiling 512x512 layers in one 4x4 sheet,
+// Surface details for everything built in code (rifles, cover, scenery): 20 tiling 512x512 layers in one sheet, 4 across,
 // imported as a texture array. R = albedo factor (0.5 is neutral), G/B = normal x/y, A = smoothness factor (0.5 is neutral).
 // V runs along the grain. Layer numbers match the Detail enum in MeshKit.cs.
 const path = require('path');
 const { OUT, rng, writePng, clamp, lerp, smooth } = require('./lib/util');
-const N = 512, SHEET = 4;
+const N = 512, SHEET = 4, DOWN = 5;
 const wrap = (i) => ((i % N) + N) % N;
 
 function perlin(seed, px, py = px) {
@@ -159,7 +159,24 @@ function layer(strength, shade) {
   layer(3, (x, y) => { const [d1, d2] = c(x, y), h = smooth(0, 0.35, d2 - d1); return [h * 0.45 + g(x, y) * 0.2, 0.44 + h * 0.07 + g(x, y) * 0.08, 0.44 + h * 0.12 + g(x, y) * 0.1]; });
 }
 
-const size = N * SHEET, out = Buffer.alloc(size * size * 4);
+{ // 16 leather: fine creased grain with worn high spots
+  const c = cellular(161, 70, 70, 1), big = fbm(162, 4, 4), w = fbm(163, 9, 3), s = strokes(field(), 164, 130, 46, 0.7, 0.3, 1.3, 0.7);
+  layer(2.6, (x, y, i) => { const [d1, d2] = c(x + w(x, y) * 16, y + w(y, x) * 16), h = smooth(0, 0.4, d2 - d1); return [h * 0.3 + big(x, y) * 0.35 - s[i] * 0.4, 0.46 + h * 0.05 + big(x, y) * 0.1 - s[i] * 0.05, 0.47 + h * 0.08 + big(x, y) * 0.22 - s[i] * 0.12]; });
+}
+{ // 17 webbing: ribbed nylon straps, ribs across V
+  const g = fbm(171, 40, 2), n = 40;
+  layer(4, (x, y) => { const row = Math.floor((y * n) / N), t = ((y * n) / N) % 1, u = (((x * n * 0.5) / N) + (row % 2) * 0.5) % 1; const rib = Math.sin(t * Math.PI), tw = Math.sin(u * Math.PI); return [rib * 0.6 + tw * 0.25, 0.42 + rib * 0.1 + tw * 0.05 + g(x, y) * 0.05, 0.42 + rib * 0.08]; });
+}
+{ // 18 knit: columns of V stitches
+  const g = fbm(181, 12, 3), n = 26;
+  layer(5, (x, y) => { const c = (x * n) / N, u = c % 1 - 0.5, v = ((y * n * 0.9) / N * (Math.round(n * 0.9) / (n * 0.9)) + Math.abs(u) * 1.1) % 1; const h = Math.pow(Math.sin(v * Math.PI), 0.7) * Math.pow(Math.max(0, Math.cos((Math.abs(u) - 0.25) * Math.PI * 1.7)), 0.8); return [h * 0.9 + g(x, y) * 0.15, 0.4 + h * 0.17 + g(x, y) * 0.05, 0.36 + h * 0.06]; });
+}
+{ // 19 ripstop: tight nylon weave with a square grid of thicker threads, slightly creased
+  const fold = fbm(191, 3, 4, 0.55), n = 96, big = 12;
+  layer(3, (x, y) => { const a = Math.floor((x * n) / N) + Math.floor((y * n) / N), h = a % 2 ? Math.abs(Math.sin((x * n * Math.PI) / N)) : Math.abs(Math.sin((y * n * Math.PI) / N)); const gx = Math.abs((((x * big) / N) % 1) - 0.5), gy = Math.abs((((y * big) / N) % 1) - 0.5), rib = Math.max(smooth(0.06, 0.02, gx), smooth(0.06, 0.02, gy)); return [h * 0.18 + rib * 0.5 + fold(x, y) * 1.8, 0.46 + h * 0.06 + rib * 0.05 + fold(x, y) * 0.05, 0.45 + rib * 0.08]; });
+}
+
+const size = N * SHEET, out = Buffer.alloc(size * N * DOWN * 4);
 layers.forEach(({ strength, H, T, G }, l) => {
   const h = (x, y) => H[wrap(y) * N + wrap(x)], ox = (l % SHEET) * N, oy = Math.floor(l / SHEET) * N;
   let mean = 0; for (const t of T) mean += t; mean /= N * N;
@@ -172,4 +189,4 @@ layers.forEach(({ strength, H, T, G }, l) => {
     out[o + 3] = Math.round(clamp(G[i], 0, 1) * 255);
   }
 });
-writePng(path.join(OUT, 'Textures', 'details.png'), size, size, 4, out);
+writePng(path.join(OUT, 'Textures', 'details.png'), size, N * DOWN, 4, out);

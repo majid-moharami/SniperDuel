@@ -58,3 +58,6 @@ tools/media/out/
 # Unity build scratch and test-runner leftovers
 client/.utmp/
 client/Assets/InitTestScene*
+
+# Hero meshes and pictures derived from the art pack
+client/Assets/_Project/Baked/**/*.asset

@@ -23,6 +23,7 @@ namespace SniperDuel.UI
             UIFactory.RoundButton("Settings", Root, UIFactory.Slate, "icon_settings", () => Shell.Open(MenuShell.Page.Settings)).Box(1f, 1f, -UIFactory.Edge - 56f, -66f, 112f, 112f);
             var daily = UIFactory.RoundButton("Daily", Root, UIFactory.Danger, "icon_gift", () => Shell.Open(MenuShell.Page.Missions)).Box(1f, 1f, -UIFactory.Edge - 56f, -196f, 112f, 112f);
             gift = UIFactory.Badge(daily.transform);
+            UIFactory.RoundButton("Outfits", Root, UIFactory.Sky, "icon_shirt", Shell.OpenOutfits).Box(1f, 1f, -UIFactory.Edge - 56f, -326f, 112f, 112f);
 
             var box = UIFactory.Ribbon("Streak", Root, UIFactory.Danger).Box(0f, 1f, 190f, -52f, 330f, 78f);
             UIFactory.Icon("icon_flame", box.transform, UIFactory.Gold).Box(0f, 0.5f, 58f, 2f, 62f, 62f);
@@ -79,7 +80,7 @@ namespace SniperDuel.UI
             heroName.text = HeroCatalog.Get(p.CharacterId).Name.ToUpperInvariant();
             rifleName.text = WeaponCatalog.Get(p.WeaponId).DisplayName.ToUpperInvariant();
             rifleLevel.text = "LEVEL " + (p.WeaponLevel(p.WeaponId) + 1);
-            Shell.Thumbs.Show(rifle, p.WeaponId, p.SkinId, p.CharacterId);
+            Shell.Thumbs.Rifle(rifle, p.WeaponId, p.SkinId, p.CharacterId);
             string next = Meta.FreshMap ?? GameSettings.Map;
             bool random = string.IsNullOrEmpty(next);
             mapName.text = random ? "ANY MAP" : ArenaLayouts.Info(next).Name.ToUpperInvariant();

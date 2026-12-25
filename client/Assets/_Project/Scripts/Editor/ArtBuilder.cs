@@ -25,6 +25,7 @@ namespace SniperDuel.EditorTools
         const string Heroes = Root + "/Resources/Heroes";
         const string Portraits = Root + "/Resources/Portraits";
         const string OutfitMaps = Root + "/Resources/OutfitMaps";
+        const string HeroMeshes = Root + "/Baked/Heroes";
         const string Materials = Root + "/Materials/";
 
         [MenuItem("Sniper Duel/Build Hero && Prop Assets", priority = 1)]
@@ -53,7 +54,7 @@ namespace SniperDuel.EditorTools
         {
             if (!AssetDatabase.IsValidFolder(Pack + "/Prefabs")) return;
             bool canMap = SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
-            if (HeroCatalog.All.Any(h => !File.Exists($"{Heroes}/{h.Name}.prefab") || canMap && !File.Exists($"{OutfitMaps}/{h.Name}.bytes"))) BuildHeroes();
+            if (HeroCatalog.All.Any(h => !File.Exists($"{Heroes}/{h.Name}.prefab") || !File.Exists($"{HeroMeshes}/{h.Name}_Outfit_LOD0.asset") || canMap && !File.Exists($"{OutfitMaps}/{h.Name}.bytes"))) BuildHeroes();
             FillContent(content);
             if (AssetDatabase.LoadAssetAtPath<Mesh>(ScoutMesh) == null) BuildScout();
             if (HeroCatalog.All.Any(h => !File.Exists($"{Portraits}/{h.Name}.png"))) BuildPortraits();
@@ -185,18 +186,463 @@ namespace SniperDuel.EditorTools
             var middle = new Vector3(skull.center.x, eyeY + 0.012f, skull.center.z);
             model.headSize = new Vector3(skull.size.x, (skull.max.y - middle.y) * 2f, skull.size.z);
             model.headAnchor = Anchor("Head", head, middle);
-            model.eyes = new Vector3(0f, eyeY, eyeZ) - middle;
+            model.eyes = new Vector3(0f, bone("eye_r").position.y, eyeZ) - middle; // the mesh has teeth in it too
 
             var cloth = Points(Part("Outfit"));
-            model.hat = cloth.Count(p => p.y > middle.y + model.headSize.y * 0.3f && Mathf.Abs(p.x) < 0.2f) > 60;
             var spine = bone("spine_03");
             var back = cloth.Where(p => Mathf.Abs(p.x) < 0.11f && Mathf.Abs(p.y - spine.position.y - 0.06f) < 0.14f).Select(p => p.z).OrderBy(z => z).ToArray();
             float behind = back.Length > 0 ? back[back.Length / 50] : -0.12f;
             model.backAnchor = Anchor("Back", spine, new Vector3(0f, spine.position.y + 0.06f, behind + 0.01f));
             model.shoulderL = Anchor("ShoulderL", bone("upperarm_l"), Shoulder(cloth, bone("upperarm_l").position));
             model.shoulderR = Anchor("ShoulderR", bone("upperarm_r"), Shoulder(cloth, bone("upperarm_r").position));
+            MeasureBody(model, name, bone, eyeY, Part);
             Debug.Log($"[SniperDuel] {name}: head {skull.size:F2} hat {model.hat} back {behind:F2} eyes {model.eyes:F2} shoulder {model.shoulderL.position:F2}");
             MapOutfit((SkinnedMeshRenderer)Part("Outfit"), name);
+        }
+
+        // ---- body measurements and meshes without the parts that new gear replaces
+
+        sealed class Shape
+        {
+            public Vector3[] At;
+            public int[] Tris;
+            public string[] Bone;       // the bone each vertex follows most
+            public int[] Part;          // connected piece each vertex belongs to
+            public Dictionary<int, Bounds> Parts = new Dictionary<int, Bounds>();
+        }
+
+        static Shape Study(Renderer r)
+        {
+            var skin = (SkinnedMeshRenderer)r;
+            var s = new Shape { At = Points(r), Tris = skin.sharedMesh.triangles };
+            var names = skin.bones.Select(b => b.name).ToArray();
+            s.Bone = skin.sharedMesh.boneWeights.Select(w => names[w.boneIndex0]).ToArray();
+            var parent = Enumerable.Range(0, s.At.Length).ToArray();
+            int Find(int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
+            var at = new Dictionary<Vector3Int, int>();
+            for (int i = 0; i < s.At.Length; i++) // seams split vertices that sit in the same place
+            {
+                var key = Vector3Int.RoundToInt(s.At[i] * 5000f);
+                if (at.TryGetValue(key, out int j)) parent[Find(i)] = Find(j); else at[key] = i;
+            }
+            for (int i = 0; i < s.Tris.Length; i += 3) { parent[Find(s.Tris[i])] = Find(s.Tris[i + 1]); parent[Find(s.Tris[i + 1])] = Find(s.Tris[i + 2]); }
+            s.Part = Enumerable.Range(0, s.At.Length).Select(Find).ToArray();
+            for (int i = 0; i < s.At.Length; i++)
+            {
+                int p = s.Part[i];
+                if (s.Parts.TryGetValue(p, out var b)) { b.Encapsulate(s.At[i]); s.Parts[p] = b; } else s.Parts[p] = new Bounds(s.At[i], Vector3.zero);
+            }
+            return s;
+        }
+
+        static bool IsBoot(Bounds b) => b.max.y < 0.4f;
+
+        static void MeasureBody(HeroModel model, string name, System.Func<string, Transform> bone, float eyeY, System.Func<string, Renderer> part)
+        {
+            var cloth = Study(part("Outfit"));
+            var skin = Study(part("Skin"));
+            bool IsHat(Bounds b) => b.min.y > eyeY - 0.07f && b.center.y > eyeY;
+            var f = model.fit = new BodyFit();
+            Vector3 chest = f.chest = bone("spine_03").position, arm = bone("upperarm_r").position;
+            var anchor = new GameObject("Anchor_Chest").transform;
+            anchor.SetParent(bone("spine_03"), false);
+            anchor.SetPositionAndRotation(chest, Quaternion.identity);
+            model.chestAnchor = anchor;
+
+            // Torso: how far the clothes reach in every direction.
+            f.bottom = bone("spine_01").position.y - 0.03f - chest.y;
+            f.top = bone("clavicle_r").position.y + 0.02f - chest.y;
+            f.strapX = arm.x * 0.45f;
+            var torso = new List<Vector3>();
+            foreach (var s in new[] { cloth, skin })
+                for (int i = 0; i < s.Tris.Length; i += 3)
+                {
+                    int a = s.Tris[i], b = s.Tris[i + 1], c = s.Tris[i + 2];
+                    if (IsHat(s.Parts[s.Part[a]])) continue;
+                    bool ok = true;
+                    foreach (int k in new[] { a, b, c }) ok &= s.Bone[k].StartsWith("spine") || s.Bone[k].StartsWith("clavicle") || s.Bone[k] == "pelvis";
+                    if (!ok) continue;
+                    Vector3 p = s.At[a] - chest, q = s.At[b] - chest, r = s.At[c] - chest;
+                    torso.AddRange(new[] { p, q, r, (p + q) / 2f, (q + r) / 2f, (p + r) / 2f, (p + q + r) / 3f });
+                }
+            var belt = torso.Where(p => p.y > f.bottom && p.y < f.top).ToArray();
+            f.axis = (belt.Max(p => p.z) + belt.Min(p => p.z)) / 2f;
+            const int R = BodyFit.Rows, C = BodyFit.Cols;
+            var hull = new float[R * C];
+            foreach (var p in torso)
+            {
+                float row = (p.y - f.bottom) / (f.top - f.bottom) * (R - 1), z = p.z - f.axis;
+                float col = Mathf.Repeat(Mathf.Atan2(p.x, z) / (Mathf.PI * 2f), 1f) * C, d = new Vector2(p.x, z).magnitude;
+                if (row < -0.6f || row > R - 0.4f) continue;
+                for (int j = Mathf.CeilToInt(row - 0.75f); j <= row + 0.75f; j++)
+                    for (int i = Mathf.CeilToInt(col - 0.75f); i <= col + 0.75f; i++)
+                        if (j >= 0 && j < R) { int k = j * C + (i + C) % C; hull[k] = Mathf.Max(hull[k], d); }
+            }
+            for (int pass = 0; pass < 24 && hull.Any(v => v <= 0f); pass++)
+            {
+                var next = (float[])hull.Clone();
+                for (int j = 0; j < R; j++) for (int i = 0; i < C; i++)
+                {
+                    if (hull[j * C + i] > 0f) continue;
+                    float sum = 0f; int n = 0;
+                    foreach (var (dj, di) in new[] { (0, 1), (0, -1), (1, 0), (-1, 0) })
+                    {
+                        int y = j + dj, x = (i + di + C) % C;
+                        if (y >= 0 && y < R && hull[y * C + x] > 0f) { sum += hull[y * C + x]; n++; }
+                    }
+                    if (n > 0) next[j * C + i] = sum / n;
+                }
+                hull = next;
+            }
+            for (int pass = 0; pass < 2; pass++) // stiff gear bridges folds
+            {
+                var next = (float[])hull.Clone();
+                for (int j = 0; j < R; j++) for (int i = 0; i < C; i++)
+                {
+                    float up = hull[Mathf.Min(R - 1, j + 1) * C + i], down = hull[Mathf.Max(0, j - 1) * C + i], l = hull[j * C + (i + C - 1) % C], r = hull[j * C + (i + 1) % C];
+                    next[j * C + i] = Mathf.Max(hull[j * C + i] * 0.985f, (hull[j * C + i] * 2f + up + down + l + r) / 6f);
+                }
+                hull = next;
+            }
+            f.hull = hull;
+            f.strap = new float[BodyFit.Straps];
+            for (int i = 0; i < f.strap.Length; i++)
+            {
+                float z = -0.12f + 0.25f * i / (f.strap.Length - 1);
+                f.strap[i] = torso.Where(p => Mathf.Abs(Mathf.Abs(p.x) - f.strapX) < 0.02f && Mathf.Abs(p.z - z) < 0.018f && p.y < arm.y - chest.y + 0.075f).Select(p => p.y).DefaultIfEmpty(float.MinValue).Max();
+            }
+            float known = f.strap.Where(v => v > float.MinValue).DefaultIfEmpty(f.top).Min();
+            for (int i = 0; i < f.strap.Length; i++) if (f.strap[i] == float.MinValue) f.strap[i] = known;
+
+            // Legs and the pack's boots.
+            f.ankle = bone("foot_r").position;
+            f.calf = bone("calf_r").position;
+            model.footBones = new[] { bone("calf_l"), bone("foot_l"), bone("ball_l"), bone("calf_r"), bone("foot_r"), bone("ball_r") };
+            f.footBinds = model.footBones.Select(b => b.worldToLocalMatrix * model.transform.localToWorldMatrix).ToArray();
+            f.bareLegs = skin.At.Any(p => p.y < 0.5f && Mathf.Abs(p.x) < 0.3f);
+            var boots = cloth.Parts.Where(p => IsBoot(p.Value) && p.Value.center.x > 0f).ToArray();
+            f.sole = boots.OrderBy(p => p.Value.min.y).First().Value;
+            var leg = (f.bareLegs ? skin : cloth).At.Where(p => p.x > 0f && p.y > (f.bareLegs ? 0.335f : 0.27f) && p.y < (f.bareLegs ? 0.375f : 0.31f) && p.x < 0.35f).ToArray();
+            f.shaft = leg.Length > 4 ? (leg.Max(p => p.x) - leg.Min(p => p.x)) / 2f : 0.055f;
+            f.shaftDeep = leg.Length > 4 ? (leg.Max(p => p.z) - leg.Min(p => p.z)) / 2f : 0.06f;
+            f.leg = leg.Length > 4 ? new Vector2((leg.Max(p => p.x) + leg.Min(p => p.x)) / 2f, (leg.Max(p => p.z) + leg.Min(p => p.z)) / 2f) : new Vector2(f.ankle.x, f.ankle.z);
+
+            // Colours of the boots, so the new ones suit the hero.
+            var file = AssetDatabase.GetAssetPath(part("Outfit").sharedMaterial.GetTexture("_BaseMap"));
+            var tex = new Texture2D(2, 2);
+            tex.LoadImage(File.ReadAllBytes(file));
+            var uv = ((SkinnedMeshRenderer)part("Outfit")).sharedMesh.uv;
+            Color Average(System.Func<Bounds, bool> which)
+            {
+                Vector3 sum = Vector3.zero;
+                int n = 0;
+                for (int i = 0; i < uv.Length; i++)
+                    if (which(cloth.Parts[cloth.Part[i]])) { var c = tex.GetPixelBilinear(uv[i].x, uv[i].y); sum += new Vector3(c.r, c.g, c.b); n++; }
+                sum /= Mathf.Max(1, n);
+                return new Color(sum.x, sum.y, sum.z);
+            }
+            f.boot = Average(b => IsBoot(b) && b.size.y > 0.12f && b.size.z > 0.2f && b.min.y > 0.02f);
+            f.lace = Average(b => IsBoot(b) && b.size.y < 0.12f && b.size.z < 0.06f && b.min.z > 0.05f && b.min.y > 0.1f);
+            Object.DestroyImmediate(tex);
+
+            // New meshes: clothes without boots, with any hat as a second part; hair below a helmet's rim, then the rest.
+            Directory.CreateDirectory(HeroMeshes);
+            float rim = eyeY + 0.03f;
+            model.ownMeshes = model.longMeshes = null;
+            if (f.bareLegs) LongTrousers(model, name);
+            foreach (var r in model.outfit)
+            {
+                var s = Study(r);
+                Split((SkinnedMeshRenderer)r, $"{HeroMeshes}/{r.name}.asset", i => { var b = s.Parts[s.Part[s.Tris[i]]]; return IsBoot(b) ? -1 : IsHat(b) ? 1 : 0; }, f.bareLegs ? null : f);
+            }
+            if (model.longMeshes != null)
+                foreach (var r in model.skins) Split(r, $"{HeroMeshes}/{r.name}.asset", i => 0, f);
+            if (model.longMeshes != null) model.ownMeshes = model.outfit.Concat(model.skins).Select(r => ((SkinnedMeshRenderer)r).sharedMesh).ToArray();
+            model.hat = cloth.Parts.Values.Any(IsHat);
+            model.headSize.y = Mathf.Max(model.headSize.y, 0.155f); // under some hats the head has no top
+            model.hairs = model.renderers.Where(r => r.name.Contains("_HairMesh")).ToArray();
+            foreach (var r in model.hairs)
+            {
+                var s = Study(r);
+                Split((SkinnedMeshRenderer)r, $"{HeroMeshes}/{r.name}.asset", i => Mathf.Max(s.At[s.Tris[i]].y, Mathf.Max(s.At[s.Tris[i + 1]].y, s.At[s.Tris[i + 2]].y)) > rim ? 1 : 0);
+            }
+            foreach (var r in model.outfit.Concat(model.hairs)) if (((SkinnedMeshRenderer)r).sharedMesh.subMeshCount > 1) r.sharedMaterials = new[] { r.sharedMaterial, r.sharedMaterial };
+            Debug.Log($"[SniperDuel] {name}: torso {f.bottom:F2}..{f.top:F2} front {f.At(0f, 0.1f).z:F2} back {f.At(Mathf.PI, 0.1f).z:F2} side {f.At(Mathf.PI / 2f, 0.05f).x:F2} strap {f.strapX:F2} at {f.Shoulder(0f):F2} sole {f.sole.min:F3} {f.sole.max:F3} shaft {f.shaft:F3} bare {f.bareLegs} boot #{ColorUtility.ToHtmlStringRGB(f.boot)} lace #{ColorUtility.ToHtmlStringRGB(f.lace)}");
+        }
+
+        /// <summary>
+        /// Combat trousers for the heroes in shorts, taken from a hero with the same skeleton, and their own clothes
+        /// without the shorts.
+        /// </summary>
+        static void LongTrousers(HeroModel model, string name)
+        {
+            const string From = "Volt";
+            bool Low(Bounds b) => b.max.y < 1.06f && b.center.y < 0.97f;
+            var longs = new List<Mesh>();
+            var skins = new List<SkinnedMeshRenderer>();
+            foreach (var r in model.outfit.Cast<SkinnedMeshRenderer>())
+            {
+                var s = Study(r);
+                var before = r.sharedMesh;
+                float eye = model.headAnchor.position.y;
+                bool Pocket(Bounds b) => b.max.y < 1.06f && b.center.y > 0.9f; // belt, buckle and belt pouches stay
+                Split(r, $"{HeroMeshes}/{r.name}_long.asset", i => { var b = s.Parts[s.Part[s.Tris[i]]]; return Low(b) && !Pocket(b) ? -1 : b.min.y > eye - 0.08f && b.center.y > eye ? 1 : 0; });
+                longs.Add(r.sharedMesh);
+                r.sharedMesh = before;
+            }
+            foreach (var r in model.renderers.OfType<SkinnedMeshRenderer>().Where(r => r.name.Contains("_Skin_")))
+            {
+                var s = Study(r);
+                var before = r.sharedMesh;
+                Split(r, $"{HeroMeshes}/{r.name}_long.asset", i => { var b = s.Parts[s.Part[s.Tris[i]]]; return b.max.y < 0.96f && Mathf.Abs(b.center.x) < 0.26f ? -1 : 0; });
+                skins.Add(r);
+                longs.Add(r.sharedMesh);
+                r.sharedMesh = before;
+            }
+            model.skins = skins.ToArray();
+            model.longMeshes = longs.ToArray();
+            var donor = (GameObject)PrefabUtility.InstantiatePrefab(Prefab("Characters/" + From));
+            var source = donor.GetComponentsInChildren<SkinnedMeshRenderer>(true).First(r => r.name == From + "_Outfit_LOD0");
+            var shape = Study(source);
+            var names = source.bones.Select(b => b.name).ToArray();
+            var material = source.sharedMaterial;
+            Split(source, $"{HeroMeshes}/{name}_Trousers.asset", i => { var b = shape.Parts[shape.Part[shape.Tris[i]]]; return Low(b) && !IsBoot(b) ? 0 : -1; }, model.fit);
+            var go = new GameObject("Trousers");
+            go.transform.SetParent(model.outfit[0].transform.parent, false);
+            var t = go.AddComponent<SkinnedMeshRenderer>();
+            t.sharedMesh = source.sharedMesh;
+            var bones = model.GetComponentsInChildren<Transform>(true);
+            t.bones = names.Select(n => bones.First(b => b.name == n)).ToArray();
+            t.rootBone = bones.First(b => b.name == "pelvis");
+            t.sharedMaterial = material;
+            t.enabled = false;
+            model.trousers = t;
+            model.trousersFrom = From.ToLowerInvariant();
+            Object.DestroyImmediate(donor);
+        }
+
+        /// <summary>Closes openings in the trouser legs that the pack's boots used to hide.</summary>
+        static void Close(SkinnedMeshRenderer r, Mesh mesh)
+        {
+            var rest = new Mesh();
+            var before = r.sharedMesh;
+            r.sharedMesh = mesh;
+            r.BakeMesh(rest, true);
+            r.sharedMesh = before;
+            var at = rest.vertices.Select(v => r.transform.TransformPoint(v)).ToArray();
+            Object.DestroyImmediate(rest);
+            Vector3Int Spot(int v) => Vector3Int.RoundToInt(at[v] * 5000f);
+            var tris = mesh.GetTriangles(0).ToList();
+            var there = new HashSet<(Vector3Int, Vector3Int)>();
+            for (int i = 0; i < tris.Count; i += 3)
+                for (int e = 0; e < 3; e++) there.Add((Spot(tris[i + e]), Spot(tris[i + (e + 1) % 3])));
+            var next = new Dictionary<Vector3Int, List<int>>(); // open edges by their first point
+            var first = new Dictionary<Vector3Int, int>();
+            for (int i = 0; i < tris.Count; i += 3)
+                for (int e = 0; e < 3; e++)
+                {
+                    int a = tris[i + e], b = tris[i + (e + 1) % 3];
+                    var (x, y) = (Spot(a), Spot(b));
+                    if (x == y || at[a].y > 0.55f || at[b].y > 0.55f || there.Contains((y, x))) continue;
+                    if (!next.TryGetValue(x, out var l)) next[x] = l = new List<int>();
+                    l.Add(b);
+                    first[x] = a;
+                }
+            var added = new List<int>();
+            var twins = new List<(int like, int uv)>();
+            foreach (var start in first.Keys.ToArray())
+            {
+                var loop = new List<int>();
+                var p = start;
+                while (next.TryGetValue(p, out var l) && l.Count > 0)
+                {
+                    int v = l[l.Count - 1];
+                    l.RemoveAt(l.Count - 1);
+                    loop.Add(v);
+                    p = Spot(v);
+                    if (p == start) break;
+                }
+                if (loop.Count < 3 || p != start) continue;
+                Vector3 min = at[loop[0]], max = min;
+                foreach (int v in loop) { min = Vector3.Min(min, at[v]); max = Vector3.Max(max, at[v]); }
+                if (max.x - min.x > 0.07f && max.z - min.z > 0.07f) continue; // the hem itself
+                if ((max - min).magnitude < 0.004f) continue;
+                // From one side to the other, joining the upper edge with the lower one.
+                int left = 0;
+                for (int i = 1; i < loop.Count; i++) if (at[loop[i]].x < at[loop[left]].x) left = i;
+                loop = loop.Skip(left).Concat(loop.Take(left)).ToList();
+                for (int i = 0, j = loop.Count - 1; i + 1 < j; )
+                {
+                    int A = loop[i], B = loop[j], C;
+                    bool up = i <= loop.Count - 1 - j;
+                    C = up ? loop[i + 1] : loop[j - 1];
+                    if (up) i++; else j--;
+                    int at0 = mesh.vertexCount + twins.Count;
+                    twins.Add((A, A)); twins.Add((B, A)); twins.Add((C, A));
+                    added.Add(at0); added.Add(at0 + 1); added.Add(at0 + 2);
+                }
+            }
+            if (added.Count == 0) return;
+            List<T> Grow<T>(T[] a, System.Func<(int like, int uv), T> of) => a.Length == 0 ? new List<T>() : a.Concat(twins.Select(of)).ToList();
+            var v3 = mesh.vertices; var n3 = mesh.normals; var t4 = mesh.tangents; var u2 = mesh.uv; var w4 = mesh.boneWeights;
+            var hat = mesh.subMeshCount > 1 ? mesh.GetTriangles(1) : null;
+            mesh.SetVertices(Grow(v3, t => v3[t.like]));
+            mesh.SetNormals(Grow(n3, t => n3[t.like]));
+            if (t4.Length > 0) mesh.SetTangents(Grow(t4, t => t4[t.like]));
+            if (u2.Length > 0) mesh.SetUVs(0, Grow(u2, t => u2[t.uv]));
+            mesh.boneWeights = Grow(w4, t => w4[t.like]).ToArray();
+            tris.AddRange(added);
+            mesh.SetTriangles(tris, 0);
+            if (hat != null) mesh.SetTriangles(hat, 1);
+        }
+
+        /// <summary>
+        /// Tucks trouser legs into the boots: slim below the collar, and hanging over it in a fold, the way uniforms
+        /// are worn. Also hides the open hems of the pack's trousers.
+        /// </summary>
+        static void Tuck(SkinnedMeshRenderer r, Mesh mesh, BodyFit f)
+        {
+            bool skin = f.bareLegs && r.name.Contains("_Skin_"); // legs get thinner inside the socks
+            float s = f.sole.size.z / 0.341f, collar = 0.300f * s;
+            // The mesh is stored in its own space; both ways through the rest pose of the renderer.
+            var rest = new Mesh();
+            var before = r.sharedMesh;
+            r.sharedMesh = mesh;
+            r.BakeMesh(rest, true);
+            r.sharedMesh = before;
+            var at = rest.vertices.Select(v => r.transform.TransformPoint(v)).ToArray();
+            Object.DestroyImmediate(rest);
+            var raw = mesh.vertices;
+            var weights = mesh.boneWeights;
+            var binds = mesh.bindposes;
+            var bones = r.bones;
+            var normals = mesh.normals;
+            float cx = f.sole.center.x, cz = f.sole.min.z + (0.104f - 0.005f) * s;
+            var moved = new bool[at.Length];
+            float top = collar + 0.085f, tail = collar - 0.055f;
+            // Hems are cut higher at the back; stretch the cloth so it ends inside the boot all the way round.
+            const int Slices = 20;
+            int Slice(Vector3 p) => Mathf.FloorToInt((Mathf.Atan2(Mathf.Abs(p.x) - f.leg.x, p.z - f.leg.y) / (2f * Mathf.PI) + 0.5f) * Slices) % Slices + (p.x > 0f ? Slices : 0);
+            var hem = Enumerable.Repeat(float.NaN, Slices * 2).ToArray();
+            if (!skin)
+            {
+                Vector3Int Spot(int v) => Vector3Int.RoundToInt(at[v] * 5000f);
+                var edges = new Dictionary<(Vector3Int, Vector3Int), (int n, int a, int b)>();
+                var all = mesh.triangles;
+                for (int i = 0; i < all.Length; i++)
+                {
+                    int a = all[i], b = all[i % 3 == 2 ? i - 2 : i + 1];
+                    if (at[a].y > top || at[b].y > top) continue;
+                    var (x, y) = (Spot(a), Spot(b));
+                    var key = (x.x, x.y, x.z).CompareTo((y.x, y.y, y.z)) < 0 ? (x, y) : (y, x);
+                    edges[key] = edges.TryGetValue(key, out var e) ? (e.n + 1, a, b) : (1, a, b);
+                }
+                foreach (var e in edges.Values.Where(e => e.n == 1))
+                    for (int n = 0; n <= 6; n++)
+                    {
+                        var p = Vector3.Lerp(at[e.a], at[e.b], n / 6f);
+                        int slice = Slice(p);
+                        hem[slice] = float.IsNaN(hem[slice]) ? p.y : Mathf.Min(hem[slice], p.y);
+                    }
+            }
+            for (int i = 0; i < at.Length; i++)
+            {
+                Vector3 p = at[i];
+                if (p.y > top) continue;
+                float end = hem[Slice(p)];
+                if (end > tail) p.y = Mathf.LerpUnclamped(tail, top, (p.y - end) / (top - end));
+                float side = Mathf.Sign(p.x), up = Mathf.Clamp01((p.y - 0.08f * s) / (0.212f * s));
+                var c = new Vector2(side * Mathf.LerpUnclamped(cx, f.leg.x, (p.y - 0.08f * s) / (0.212f * s)), Mathf.LerpUnclamped(cz, f.leg.y, (p.y - 0.08f * s) / (0.212f * s)));
+                var d = new Vector2(p.x, p.z) - c;
+                float len = d.magnitude, slim = Mathf.Lerp(0.024f, 0.037f, up) * s;
+                float fold = 0.076f * s; // how far the cloth hangs over the collar
+                float want;
+                float over = Mathf.Max(len * 0.97f, fold);
+                if (skin) want = len * Mathf.Lerp(0.72f, 1f, Mathf.InverseLerp(0.336f * s, 0.346f * s, p.y));
+                else if (p.y < collar - 0.040f) want = Mathf.Min(len, slim);
+                else if (p.y < collar - 0.018f) want = Mathf.Lerp(slim, over, Mathf.Sin((p.y - collar + 0.040f) / 0.022f * Mathf.PI * 0.5f));
+                else want = Mathf.Lerp(over, len, Mathf.SmoothStep(0f, 1f, (p.y - collar + 0.018f) / 0.10f));
+                Vector2 q = c + (len > 1e-5f ? d / len : Vector2.up) * want;
+                at[i] = new Vector3(q.x, p.y, q.y);
+                moved[i] = true;
+                // Back through the weighted bones to the mesh's own space.
+                var w = weights[i];
+                Matrix4x4 m = Matrix4x4.zero;
+                foreach (var (b, k) in new[] { (w.boneIndex0, w.weight0), (w.boneIndex1, w.weight1), (w.boneIndex2, w.weight2), (w.boneIndex3, w.weight3) })
+                {
+                    if (k <= 0f) continue;
+                    var t = bones[b].localToWorldMatrix * binds[b];
+                    for (int e = 0; e < 16; e++) m[e] += t[e] * k;
+                }
+                raw[i] = m.inverse.MultiplyPoint3x4(at[i]);
+            }
+            mesh.vertices = raw;
+            // New normals where the cloth moved, smooth over seams.
+            var sum = new Dictionary<Vector3Int, Vector3>();
+            Vector3Int Key(Vector3 v) => Vector3Int.RoundToInt(v * 5000f);
+            for (int sub = 0; sub < mesh.subMeshCount; sub++)
+            {
+                var t = mesh.GetTriangles(sub);
+                for (int i = 0; i < t.Length; i += 3)
+                {
+                    if (!moved[t[i]] && !moved[t[i + 1]] && !moved[t[i + 2]]) continue;
+                    Vector3 a = raw[t[i]], b = raw[t[i + 1]], c = raw[t[i + 2]], n = Vector3.Cross(b - a, c - a) * 1e4f;
+                    foreach (int v in new[] { t[i], t[i + 1], t[i + 2] }) { var key = Key(at[v]); sum.TryGetValue(key, out var old); sum[key] = old + n; }
+                }
+            }
+            for (int i = 0; i < normals.Length; i++) if (moved[i] && sum.TryGetValue(Key(at[i]), out var n) && n.sqrMagnitude > 1e-12f) normals[i] = n.normalized;
+            mesh.normals = normals;
+        }
+
+        /// <summary>Copy of a mesh with its triangles sorted into parts; part -1 is left out. Vertices nobody uses go too.</summary>
+        static void Split(SkinnedMeshRenderer r, string path, System.Func<int, int> partOf, BodyFit tuck = null)
+        {
+            var src = r.sharedMesh;
+            var tris = src.triangles;
+            var lists = new[] { new List<int>(), new List<int>() };
+            var map = Enumerable.Repeat(-1, src.vertexCount).ToArray();
+            var keep = new List<int>();
+            for (int i = 0; i < tris.Length; i += 3)
+            {
+                int p = partOf(i);
+                if (p < 0) continue;
+                for (int k = 0; k < 3; k++)
+                {
+                    int v = tris[i + k];
+                    if (map[v] < 0) { map[v] = keep.Count; keep.Add(v); }
+                    lists[p].Add(map[v]);
+                }
+            }
+            T[] Take<T>(T[] all) => all == null || all.Length == 0 ? null : keep.Select(i => all[i]).ToArray();
+            var mesh = new Mesh { name = src.name, indexFormat = keep.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+            mesh.vertices = Take(src.vertices);
+            mesh.normals = Take(src.normals);
+            mesh.tangents = Take(src.tangents);
+            mesh.uv = Take(src.uv);
+            if (src.colors32.Length > 0) mesh.colors32 = Take(src.colors32);
+            mesh.boneWeights = Take(src.boneWeights);
+            mesh.bindposes = src.bindposes;
+            for (int b = 0; b < src.blendShapeCount; b++)
+                for (int n = 0; n < src.GetBlendShapeFrameCount(b); n++)
+                {
+                    Vector3[] dv = new Vector3[src.vertexCount], dn = new Vector3[src.vertexCount], dt = new Vector3[src.vertexCount];
+                    src.GetBlendShapeFrameVertices(b, n, dv, dn, dt);
+                    mesh.AddBlendShapeFrame(src.GetBlendShapeName(b), src.GetBlendShapeFrameWeight(b, n), Take(dv), Take(dn), Take(dt));
+                }
+            mesh.subMeshCount = lists[1].Count > 0 ? 2 : 1;
+            mesh.SetTriangles(lists[0], 0);
+            if (lists[1].Count > 0) mesh.SetTriangles(lists[1], 1);
+            if (tuck != null && !tuck.bareLegs || tuck != null && !r.name.Contains("_Skin_")) Close(r, mesh);
+            if (tuck != null) Tuck(r, mesh, tuck);
+            mesh.RecalculateBounds();
+            MeshUtility.SetMeshCompression(mesh, ModelImporterMeshCompression.Low);
+            var old = Load<Mesh>(path);
+            if (old != null) { EditorUtility.CopySerialized(mesh, old); Object.DestroyImmediate(mesh); mesh = old; }
+            else AssetDatabase.CreateAsset(mesh, path);
+            var so = new SerializedObject(mesh);
+            so.FindProperty("m_IsReadable").boolValue = false;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            r.sharedMesh = mesh;
         }
 
         /// <summary>Middle of the sleeve just outside the joint, so a pad covers it evenly.</summary>
@@ -711,13 +1157,14 @@ namespace SniperDuel.EditorTools
             {
                 if (assetPath.EndsWith("/details.png"))
                 {
-                    // 16 surface layers in one sheet, read by the Kit shader as an array.
+                    // 20 surface layers in one sheet, read by the Kit shader as an array.
                     t.textureShape = TextureImporterShape.Texture2DArray;
                     t.sRGBTexture = false;
-                    t.maxTextureSize = 2048;
+                    t.maxTextureSize = 4096;
                     var s = new TextureImporterSettings();
                     t.ReadTextureSettings(s);
-                    s.flipbookColumns = s.flipbookRows = 4;
+                    s.flipbookColumns = 4;
+                    s.flipbookRows = 5;
                     t.SetTextureSettings(s);
                 }
                 if (assetPath.EndsWith("_N.png")) t.textureType = TextureImporterType.NormalMap;

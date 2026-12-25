@@ -7,7 +7,7 @@ const { OUT } = require('./lib/util');
 
 const RIFLES = ['scout', 'ranger', 'viper', 'breaker', 'ghost', 'hawk', 'falcon', 'longbow', 'titan', 'arc', 'glacier', 'dragon'].map((n) => 'shot_' + n);
 const PLACES = ['rooftop', 'harbor', 'farm', 'desert', 'castle', 'snow', 'train', 'jungle', 'forge', 'neon', 'fair', 'luna'].map((n) => 'ambience_' + n);
-const NEEDED = [...RIFLES, ...PLACES, 'music_menu', 'music_duel', 'win', 'lose', 'explosion', 'explosion_far', 'wall_break', 'prop_break', 'headshot', 'bullet_fly', 'bolt', 'casing',
+const NEEDED = [...RIFLES, ...PLACES, 'music_menu', 'music_duel', 'win', 'lose', 'explosion', 'explosion_far', 'wall_break', 'wall_break_2', 'prop_break_stone', 'prop_break_metal', 'prop_break_sand', ...[1, 2, 3, 4, 5].map((n) => 'brick_' + n), ...[1, 2, 3].map((n) => 'plank_' + n), 'prop_break', 'headshot', 'bullet_fly', 'bolt', 'casing',
   ...['concrete', 'wood', 'metal', 'sand', 'body'].map((n) => 'impact_' + n), ...['m1', 'm2', 'm3', 'f1', 'f2', 'f3'].map((n) => 'hurt_' + n), 'down_m', 'down_f', ...[1, 2, 3, 4].map((n) => 'footstep_' + n),
   'dry_click', 'smoke_hiss', 'grenade_pin', 'heal', 'hit_marker', 'turn_start', 'countdown_tick', 'match_found', 'ui_click', 'ui_back', 'ui_buy', 'ui_reward', 'ui_error'];
 let failures = 0;

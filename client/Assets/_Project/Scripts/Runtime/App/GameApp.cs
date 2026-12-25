@@ -108,6 +108,16 @@ namespace SniperDuel.App
             catch (Exception e) { Debug.LogWarning("[SniperDuel] Background connect failed: " + e.Message); }
         }
 
+        /// <summary>The back gesture of the phone does what the back button on the screen would do.</summary>
+        void Update()
+        {
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb == null || !kb.escapeKey.wasPressedThisFrame) return;
+            if (results.gameObject.activeSelf) { Sfx.Ui("ui_back"); results.Back(); }
+            else if (menu.gameObject.activeSelf) { Sfx.Ui("ui_back"); menu.Back(); }
+            else if (hud.gameObject.activeSelf) { Sfx.Ui("ui_back"); hud.Back(); }
+        }
+
         void ShowMenu()
         {
             hud.Hide();
@@ -196,7 +206,7 @@ namespace SniperDuel.App
             var human = new PlayerState
             {
                 UserId = "local", DisplayName = p.DisplayName, WeaponId = p.WeaponId, CharacterId = p.CharacterId, SkinId = p.SkinId, Trophies = p.Trophies,
-                OutfitId = p.OutfitOf(p.CharacterId), FrameId = p.FrameId,
+                OutfitId = p.OutfitOf(p.CharacterId), Gear = p.GearOf(p.CharacterId), FrameId = p.FrameId,
             };
             if (test) human.WeaponId = testWeapon;
             var humanLink = offlineHost.Connect(human, new DuelAuthority.Loadout { WeaponId = human.WeaponId, WeaponLevel = test ? 0 : p.WeaponLevel(p.WeaponId) });
@@ -273,7 +283,7 @@ namespace SniperDuel.App
             Sfx.Scene(null);
             OpenStage();
             var p = Meta.Profile;
-            stage.SetHero(p.CharacterId, p.SkinId, p.WeaponId, p.OutfitOf(p.CharacterId));
+            stage.SetHero(p.CharacterId, p.SkinId, p.WeaponId, p.OutfitOf(p.CharacterId), p.GearOf(p.CharacterId));
             stage.Pose(won);
             cam.SnapNow();
             results.Show(msg, me, reward, p, Meta.FreshMap);

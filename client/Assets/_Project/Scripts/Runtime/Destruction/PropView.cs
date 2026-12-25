@@ -124,10 +124,16 @@ namespace SniperDuel.Gameplay
             box.enabled = false;
             if (whole != null) whole.SetActive(false);
             if (!cosmetic) return;
-            Sfx.Play("prop_break", 1f, transform.position);
+            Sfx.Play(Surface switch
+            {
+                Surface.Metal => "prop_break_metal",
+                Surface.Sand => "prop_break_sand",
+                Surface.Wood => "prop_break",
+                _ => "prop_break_stone",
+            }, 1f, transform.position);
             Fx.Instance?.Collapse(transform.position);
             Vector3 push = lastHit.sqrMagnitude > 0.01f ? new Vector3(lastHit.x, 0f, lastHit.z).normalized * 2.4f : Vector3.zero;
-            if (art == null || art.broken == null) PropFactory.Wreck(transform, kindId, size, push, GameContent.Load().Kit);
+            if (art == null || art.broken == null) PropFactory.Wreck(transform, kindId, size, push, GameContent.Load().Kit, Surface);
             if (art != null && art.broken != null)
             {
                 var wreck = Instantiate(art.broken, transform);

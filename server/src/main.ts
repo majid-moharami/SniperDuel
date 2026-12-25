@@ -20,6 +20,8 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
     initializer.registerRpc('buy_skin', rpcBuySkin);
     initializer.registerRpc('buy_outfit', rpcBuyOutfit);
     initializer.registerRpc('wear_outfit', rpcWearOutfit);
+    initializer.registerRpc('buy_gear', rpcBuyGear);
+    initializer.registerRpc('wear_gear', rpcWearGear);
     initializer.registerRpc('set_profile', rpcSetProfile);
     initializer.registerRpc('claim_daily', rpcClaimDaily);
     initializer.registerRpc('claim_mission', rpcClaimMission);

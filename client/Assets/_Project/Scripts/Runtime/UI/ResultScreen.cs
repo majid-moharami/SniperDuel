@@ -138,6 +138,7 @@ namespace SniperDuel.UI
         }
 
         public void Hide() => gameObject.SetActive(false);
+        public void Back() => BackToMenu?.Invoke();
 
         void Update()
         {

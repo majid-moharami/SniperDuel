@@ -89,7 +89,7 @@ namespace SniperDuel.Gameplay
             visualRoot = model.transform;
             Hero = model.GetComponent<HeroModel>();
             Hero.SetWeapon(state.WeaponId, content.GetRifleSkin(state.SkinId, state.CharacterId), content.GetRifleKit(state.SkinId, state.CharacterId));
-            OutfitPainter.Dress(Hero, state.CharacterId, state.OutfitId, content);
+            OutfitPainter.Dress(Hero, state.CharacterId, state.OutfitId, state.Gear, content);
             Hero.AnimEvent += OnAnimEvent;
         }
 

@@ -68,8 +68,22 @@ namespace SniperDuel.App
                     for (int i = 1; i < tabs.Count; i++)
                     {
                         tabs.Select(i);
-                        yield return new WaitForSecondsRealtime(0.7f);
+                        yield return new WaitForSecondsRealtime(1.3f);
                         yield return Capture($"menu_{page}_{i}");
+                        if (page == UI.MenuShell.Page.Heroes)
+                            foreach (string card in i == 1 ? new[] { "Arctic Ops", "Night Shift", "Ghillie" } : new[] { "Night Vision Helmet" })
+                            {
+                                foreach (var b in app.Menu.GetComponentsInChildren<UnityEngine.UI.Button>()) if (b.name == card) { b.onClick.Invoke(); break; }
+                                yield return new WaitForSecondsRealtime(0.6f);
+                                yield return Capture($"menu_{page}_{i}_try");
+                            }
+                        foreach (var inner in app.Menu.GetComponentsInChildren<UI.Tabs>())
+                            for (int j = 1; inner != tabs && j < inner.Count; j++)
+                            {
+                                inner.Select(j);
+                                yield return new WaitForSecondsRealtime(1.3f);
+                                yield return Capture($"menu_{page}_{i}_{j}");
+                            }
                     }
             }
             if (menusOnly) { Application.Quit(); yield break; }

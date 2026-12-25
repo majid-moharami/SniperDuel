@@ -19,6 +19,7 @@ interface PlayerSeed {
     characterId: string;
     skinId: string;
     outfitId: string;
+    gear: string;
     frameId: string;
     trophies: number;
     isBot: boolean;
@@ -112,7 +113,7 @@ function matchInit(_ctx: nkruntime.Context, logger: nkruntime.Logger, _nk: nkrun
         addPlayer(state, {
             userId: state.botId, displayName: botName(), weaponId: DEFAULT_WEAPON_ID,
             weaponLevel: Math.min(MAX_UPGRADE_LEVEL, Math.floor(trophies / 400)),
-            characterId: randomHeroId(), skinId: DEFAULT_SKIN_ID, outfitId: DEFAULT_OUTFIT_ID, frameId: DEFAULT_FRAME_ID, trophies: trophies, isBot: true, presence: null,
+            characterId: randomHeroId(), skinId: DEFAULT_SKIN_ID, outfitId: DEFAULT_OUTFIT_ID, gear: '', frameId: DEFAULT_FRAME_ID, trophies: trophies, isBot: true, presence: null,
         });
     }
     logger.info('Duel match created (bot=%s, arena=%s, expected=%s)', String(isBot), arenaId, expected.join(','));
@@ -147,7 +148,7 @@ function matchJoin(_ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
         addPlayer(state, {
             userId: presence.userId, displayName: meta.displayName || presence.username, weaponId: meta.loadout.weaponId,
             weaponLevel: meta.weaponLevel, characterId: meta.loadout.characterId, skinId: meta.loadout.skinId,
-            outfitId: meta.loadout.outfitId, frameId: meta.loadout.frameId,
+            outfitId: meta.loadout.outfitId, gear: meta.loadout.gear[meta.loadout.characterId] || '', frameId: meta.loadout.frameId,
             trophies: meta.trophies, isBot: false, presence: presence,
         });
     }
@@ -648,7 +649,7 @@ function addPlayer(state: DuelState, seed: PlayerSeed) {
     state.players[seed.userId] = {
         userId: seed.userId, displayName: seed.displayName, side: side, hp: DUEL_CONFIG.maxHp, maxHp: DUEL_CONFIG.maxHp,
         x: at.x, z: at.z, stance: Stance.STAND, weaponId: seed.weaponId, weaponLevel: seed.weaponLevel,
-        characterId: seed.characterId, skinId: seed.skinId, outfitId: seed.outfitId, frameId: seed.frameId, isBot: seed.isBot, connected: true, trophies: seed.trophies,
+        characterId: seed.characterId, skinId: seed.skinId, outfitId: seed.outfitId, gear: seed.gear, frameId: seed.frameId, isBot: seed.isBot, connected: true, trophies: seed.trophies,
         frags: DUEL_CONFIG.fragsPerMatch, smokes: DUEL_CONFIG.smokesPerMatch, medkits: DUEL_CONFIG.medkitsPerMatch,
         presence: seed.presence, disconnectedAt: -1,
         stats: { shots: 0, hits: 0, headshots: 0, damage: 0, coverBroken: 0 },
@@ -746,7 +747,7 @@ function buildSync(state: DuelState, full: boolean, viewerId: string): { [key: s
         players.push({
             userId: p.userId, displayName: p.displayName, side: p.side, hp: p.hp, maxHp: p.maxHp,
             x: masked ? state.shownX : p.x, z: masked ? state.shownZ : p.z, stance: masked ? state.shownStance : p.stance,
-            weaponId: p.weaponId, characterId: p.characterId, skinId: p.skinId, outfitId: p.outfitId, frameId: p.frameId, isBot: p.isBot, connected: p.connected, trophies: p.trophies,
+            weaponId: p.weaponId, characterId: p.characterId, skinId: p.skinId, outfitId: p.outfitId, gear: p.gear, frameId: p.frameId, isBot: p.isBot, connected: p.connected, trophies: p.trophies,
             frags: p.frags, smokes: p.smokes, medkits: p.medkits,
         });
     }

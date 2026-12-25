@@ -80,8 +80,8 @@ namespace SniperDuel.App
         static int Rank(string name)
         {
             if (name.StartsWith("shot_") || name.StartsWith("explosion") || name == "headshot" || name == "win" || name == "lose") return 3;
-            if (name.StartsWith("hurt_") || name.StartsWith("down_") || name.EndsWith("_break") || name == "bullet_fly") return 2;
-            return name.StartsWith("footstep") || name == "casing" ? 0 : 1;
+            if (name.StartsWith("hurt_") || name.StartsWith("down_") || name.Contains("_break") || name == "bullet_fly") return 2;
+            return name.StartsWith("footstep") || name.StartsWith("brick_") || name.StartsWith("plank_") || name == "casing" ? 0 : 1;
         }
 
         Voice Free(int rank)
@@ -119,6 +119,15 @@ namespace SniperDuel.App
         }
 
         public static void Ui(string name) => Play(name, 0.8f, null, 0f);
+
+        static float nextClatter;
+        /// <summary>A broken piece hits the ground. Many land at once, so only some of them are heard.</summary>
+        public static void Clatter(string kind, int kinds, float force, Vector3 at)
+        {
+            if (Time.time < nextClatter && Time.time > nextClatter - 1f) return;
+            nextClatter = Time.time + Random.Range(0.045f, 0.11f);
+            Play(kind + "_" + Random.Range(1, kinds + 1), Mathf.Lerp(0.18f, 0.75f, force), at, 0.14f);
+        }
 
         static int step;
         public static void Footstep(Vector3 at) => Play("footstep_" + (1 + (step = (step + Random.Range(1, 4)) % 4)), 0.4f, at, 0.08f);

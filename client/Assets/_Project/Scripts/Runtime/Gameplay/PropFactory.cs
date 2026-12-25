@@ -421,11 +421,15 @@ namespace SniperDuel.Gameplay
         // ------------------------------------------------------------------ falling apart
 
         /// <summary>The model's own parts, thrown out along the bullet, plus small rubble. Cosmetic: bullets ignore it.</summary>
-        public static void Wreck(Transform at, string kind, Vector3 size, Vector3 push, Material material)
+        public static void Wreck(Transform at, string kind, Vector3 size, Vector3 push, Material material, Surface surface)
         {
             var model = Model(kind);
             if (model != null)
-                foreach (var (mesh, centre, box) in model.Pieces(9, 5)) Throw(at, mesh, centre, box, push, material);
+                foreach (var (mesh, centre, box) in model.Pieces(9, 5))
+                {
+                    var piece = Throw(at, mesh, centre, box, push, material);
+                    if (surface == Surface.Wood || surface == Surface.Concrete || surface == Surface.Brick) Destruction.Clatter.On(piece, surface == Surface.Wood);
+                }
             Rubble(at, ChipPaint(kind), size, push, material, model != null ? 14 : 20);
         }
 
@@ -463,7 +467,7 @@ namespace SniperDuel.Gameplay
             }
         }
 
-        static void Throw(Transform at, Mesh mesh, Vector3 local, Vector3 size, Vector3 push, Material material)
+        static GameObject Throw(Transform at, Mesh mesh, Vector3 local, Vector3 size, Vector3 push, Material material)
         {
             var go = new GameObject("Scrap") { layer = Layers.Debris };
             go.transform.SetParent(at, false);
@@ -477,6 +481,7 @@ namespace SniperDuel.Gameplay
             body.linearVelocity = push * Random.Range(0.4f, 1.3f) + at.TransformDirection(local.x * 1.6f, 0f, 0f) + new Vector3(Random.Range(-0.8f, 0.8f), Random.Range(0.6f, 2.6f), Random.Range(-0.8f, 0.8f));
             body.angularVelocity = Random.insideUnitSphere * 5f;
             go.AddComponent<Shrinks>().After = Random.Range(2.6f, 4.2f);
+            return go;
         }
     }
 

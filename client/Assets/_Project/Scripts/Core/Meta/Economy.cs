@@ -134,6 +134,8 @@ namespace SniperDuel.Meta
         public int BestStreak, Shots, Hits, Headshots, Damage, CoverBroken;     // lifetime totals
         public Dictionary<string, string> Outfits = new Dictionary<string, string>(); // what each hero wears; missing = original
         public List<string> UnlockedOutfits = new List<string>();                 // "hero:style"
+        public Dictionary<string, string> Gear = new Dictionary<string, string>(); // what each hero wears over it, see GearCatalog
+        public List<string> UnlockedGear = new List<string>();                    // for every hero
         public string FrameId = "steel", TitleId = "rookie", BannerId = "sky";
         public string AvatarId = "hero:" + HeroCatalog.DefaultHeroId;             // or "photo": a picture kept on this device
         public int DailyDay, DailyStreak, Day;
@@ -145,6 +147,14 @@ namespace SniperDuel.Meta
         public bool OwnsSkin(string id) => id == HeroCatalog.OwnSkin || UnlockedSkins.Contains(id) || OwnsHero(id);
         public string OutfitOf(string hero) => hero != null && Outfits.TryGetValue(hero, out var o) ? o : Meta.Outfits.Original;
         public bool OwnsOutfit(string hero, string style) => style == Meta.Outfits.Original || UnlockedOutfits.Contains(Meta.Outfits.Key(hero, style));
+        public string GearOf(string hero) => hero != null && Gear.TryGetValue(hero, out var g) ? g : "";
+        public bool OwnsGear(string id) => UnlockedGear.Contains(id);
+        /// <summary>Everything chosen by hand is bought; what comes with the outfit is always allowed.</summary>
+        public bool CanWear(string worn)
+        {
+            foreach (string id in GearCatalog.Split(worn)) if (id != "" && id != GearCatalog.None && !OwnsGear(id)) return false;
+            return true;
+        }
         public bool DailyReady => Day > DailyDay;
     }
 
@@ -196,6 +206,15 @@ namespace SniperDuel.Meta
             p.UnlockedOutfits ??= new List<string>();
             p.UnlockedOutfits.RemoveAll(o => !Outfits.Parse(o, out _, out _));
             foreach (var hero in new List<string>(p.Outfits.Keys)) if (!p.OwnsOutfit(hero, p.Outfits[hero])) p.Outfits.Remove(hero);
+            p.Gear ??= new Dictionary<string, string>();
+            p.UnlockedGear ??= new List<string>();
+            p.UnlockedGear.RemoveAll(g => GearCatalog.Get(g) == null);
+            foreach (var hero in new List<string>(p.Gear.Keys))
+            {
+                string worn = GearCatalog.Join(GearCatalog.Split(p.Gear[hero]));
+                if (worn == "" || !p.CanWear(worn) || !HeroCatalog.Exists(hero)) p.Gear.Remove(hero);
+                else p.Gear[hero] = worn;
+            }
             p.FrameId = ProfileItems.Frame(p.FrameId).Id;
             p.TitleId = ProfileItems.Title(p.TitleId).Id;
             p.BannerId = ProfileItems.Banner(p.BannerId).Id;
@@ -298,6 +317,28 @@ namespace SniperDuel.Meta
             if (!p.OwnsOutfit(hero, style)) return "Outfit not unlocked";
             if (style == Outfits.Original) p.Outfits.Remove(hero);
             else p.Outfits[hero] = style;
+            p.Gear.Remove(hero); // the whole outfit, the way it looks in the shop
+            return null;
+        }
+
+        public static string BuyGear(ProfileData p, string id)
+        {
+            var g = GearCatalog.Get(id);
+            if (g == null) return "Unknown gear";
+            if (p.OwnsGear(id)) return "Already owned";
+            string fail = Pay(p, g.Price, g.InGems);
+            if (fail == null) p.UnlockedGear.Add(id);
+            return fail;
+        }
+
+        /// <summary>Worn is "head,vest,pack,boots", see <see cref="GearCatalog"/>.</summary>
+        public static string WearGear(ProfileData p, string hero, string worn)
+        {
+            if (!p.OwnsHero(hero)) return "Unlock the hero first";
+            worn = GearCatalog.Join(GearCatalog.Split(worn));
+            if (!p.CanWear(worn)) return "Gear not unlocked";
+            if (worn == "") p.Gear.Remove(hero);
+            else p.Gear[hero] = worn;
             return null;
         }
 

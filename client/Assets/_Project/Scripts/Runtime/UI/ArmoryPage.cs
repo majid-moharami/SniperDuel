@@ -57,14 +57,24 @@ namespace SniperDuel.UI
             foreach (var w in WeaponCatalog.All.Values.OrderBy(w => w.Price))
             {
                 string id = w.Id;
-                rifles[id] = MakeCell(grid, UIFactory.Surface, w.DisplayName, w.Price, false, () => { weapon = id; Refresh(); });
+                rifles[id] = MakeCell(grid, UIFactory.Surface, w.DisplayName, w.Price, false, () =>
+                {
+                    weapon = id;
+                    Refresh();
+                    if (Profile.OwnsWeapon(id) && Profile.WeaponId != id) Run(Meta.Equip(weapon: id), null, "bolt"); // one tap takes it along
+                });
             }
             grid = UIFactory.ScrollGrid("Paints", lists, 3, new Vector2(332f, 226f));
             paintGrid = grid.parent.gameObject;
             foreach (var h in HeroCatalog.All)
             {
                 string id = h.Id;
-                paints[id] = MakeCell(grid, UIFactory.Tier(h.Tier), h.Name, h.SkinPrice, h.SkinInGems, () => { skin = id; Refresh(); });
+                paints[id] = MakeCell(grid, UIFactory.Tier(h.Tier), h.Name, h.SkinPrice, h.SkinInGems, () =>
+                {
+                    skin = id;
+                    Refresh();
+                    if (Profile.OwnsSkin(id) && HeroCatalog.SkinOwner(Profile.SkinId, Profile.CharacterId).Id != id) Run(Meta.Equip(skin: id == Profile.CharacterId ? HeroCatalog.OwnSkin : id), null, "bolt");
+                });
             }
         }
 
@@ -90,8 +100,8 @@ namespace SniperDuel.UI
         {
             weapon = Profile.WeaponId;
             skin = HeroCatalog.SkinOwner(Profile.SkinId, Profile.CharacterId).Id;
-            tabs.Select(0, false);
-            ShowTab();
+            ShowTab(); // the tab from last time stays open
+            UIFactory.ScrollTo((RectTransform)(tabs.Current == 0 ? rifles[weapon] : paints[skin]).Button.transform);
         }
 
         void ShowTab()
@@ -162,8 +172,8 @@ namespace SniperDuel.UI
 
             foreach (var kv in rifles) Paint(kv.Value, p.OwnsWeapon(kv.Key), kv.Key == p.WeaponId, kv.Key == weapon);
             foreach (var kv in paints) Paint(kv.Value, p.OwnsSkin(kv.Key), kv.Key == used, kv.Key == skin);
-            if (rifleGrid.activeSelf) foreach (var kv in rifles) Shell.Thumbs.Show(kv.Value.Picture, kv.Key, used, p.CharacterId);
-            else foreach (var kv in paints) Shell.Thumbs.Show(kv.Value.Picture, weapon, kv.Key, kv.Key);
+            if (rifleGrid.activeSelf) foreach (var kv in rifles) Shell.Thumbs.Rifle(kv.Value.Picture, kv.Key, used, p.CharacterId);
+            else foreach (var kv in paints) Shell.Thumbs.Rifle(kv.Value.Picture, weapon, kv.Key, kv.Key);
             Shell.Stage?.SetRifle(weapon, skin, p.CharacterId);
         }
 

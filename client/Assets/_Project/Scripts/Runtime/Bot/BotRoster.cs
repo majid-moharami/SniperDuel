@@ -55,12 +55,22 @@ namespace SniperDuel.Bot
                     UserId = "bot", DisplayName = name, IsBot = true, CharacterId = hero.Id, WeaponId = weapon,
                     SkinId = rng.NextDouble() < 0.3 ? Pick(HeroCatalog.All.ToArray(), rng).Id : HeroCatalog.OwnSkin,
                     OutfitId = rng.NextDouble() < 0.25 + skill * 0.4 ? Pick(Outfits.All, rng).Id : Outfits.Original,
+                    Gear = RandomGear(skill, rng),
                     FrameId = ProfileItems.Frames.Last(f => f.Trophies <= Mathf.Max(player.BestTrophies, 0)).Id,
                     Trophies = Mathf.Max(0, player.Trophies + rng.Next(-40, 41)),
                 },
                 Loadout = new DuelAuthority.Loadout { WeaponId = weapon, WeaponLevel = level },
                 Profile = BotProfile.For(skill, (BotStyle)rng.Next(3)),
             };
+        }
+
+        /// <summary>Now and then a piece of their own, so rivals rarely look the same.</summary>
+        static string RandomGear(float skill, System.Random rng)
+        {
+            var parts = new string[GearCatalog.Slots];
+            for (int i = 0; i < parts.Length; i++)
+                parts[i] = rng.NextDouble() < 0.1 + skill * 0.2 ? Pick(GearCatalog.All.Where(g => (int)g.Slot == i).ToArray(), rng).Id : "";
+            return GearCatalog.Join(parts);
         }
 
         static T Pick<T>(T[] from, System.Random rng) => from[rng.Next(from.Length)];

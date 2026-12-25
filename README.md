@@ -14,7 +14,7 @@ A 1v1 online sniper duel for mobile. One player hides behind cover that really b
 | Free movement in cover; standing, crouching and prone | Done |
 | Destruction: bullets through all cover, wall holes, collapse, chain explosions, breakable props | Done |
 | Gadgets: grenade, smoke (server hides the defender), medkit | Done |
-| 20 heroes with 7 outfits each, 12 rifles with upgrades, 20 rifle skins, 12 maps that open with trophies | Done |
+| 20 heroes with 16 outfits each and 34 pieces of gear to mix, 12 rifles with upgrades, 20 rifle skins, 12 maps that open with trophies | Done |
 | Menus: lobby, heroes, armory, missions and daily reward, trophies, maps, player profile, settings | Done |
 | Economy: coins, gems, trophies, leagues, win streaks | Done, server-side online and local for practice |
 | Bot duels: PLAY finds a bot rival for trophies, PRACTICE has nothing at stake; bots get harder as you win and easier as you lose | Done |
@@ -46,9 +46,9 @@ Menu **Sniper Duel → Build Android APK** writes `client/Builds/Android/SniperD
 
 | Suite | Command | Covers |
 |---|---|---|
-| Unity EditMode (54) | Test Runner → EditMode, or `Unity -batchmode -projectPath client -runTests -testPlatform EditMode` | Wall carving determinism, collapse, mesher, match rules, gadgets, props, smoke secrecy, sudden death, movement zone, stances, one hit per turn, outfits and profile items, economy, protocol JSON, bot skill and rivals |
-| Unity PlayMode (9) | Test Runner → PlayMode | Every visible body part can be hit in every stance; bullets pass every kind of cover; hitboxes move with the body; bot bullets follow their laser; chunk falls and settles; practice duel with the bot for 4 rounds; a strong bot beats a weak one in 8 full duels; leaving a duel costs trophies and ends a slow-motion head shot cleanly. `BotDuelTests.MeasureBalance` (run by name) prints bot win rates and pace |
-| Server (40) | `cd server && npm test` | The same rules online, reconnect and forfeit, bot matches, shop, missions, daily rewards, leaderboards |
+| Unity EditMode (56) | Test Runner → EditMode, or `Unity -batchmode -projectPath client -runTests -testPlatform EditMode` | Wall carving determinism, collapse, mesher, match rules, gadgets, props, smoke secrecy, sudden death, movement zone, stances, one hit per turn, outfits and profile items, economy, protocol JSON, bot skill and rivals |
+| Unity PlayMode (10) | Test Runner → PlayMode | Every visible body part can be hit in every stance; bullets pass every kind of cover; hitboxes move with the body; bot bullets follow their laser; chunk falls and settles; a saved outfit is worn again after a restart and never black; practice duel with the bot for 4 rounds; a strong bot beats a weak one in 8 full duels; leaving a duel costs trophies and ends a slow-motion head shot cleanly. `BotDuelTests.MeasureBalance` (run by name) prints bot win rates and pace |
+| Server (41) | `cd server && npm test` | The same rules online, reconnect and forfeit, bot matches, shop, missions, daily rewards, leaderboards |
 
 ## Repository layout
 
