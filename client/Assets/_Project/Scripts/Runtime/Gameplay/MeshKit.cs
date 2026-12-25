@@ -4,11 +4,17 @@ using UnityEngine.Rendering;
 
 namespace SniperDuel.Gameplay
 {
+    /// <summary>Layers of the shared detail sheet (tools/media/gen_details.js).</summary>
+    public enum Detail { Plain, Wood, Metal, Concrete, Rock, Chipped, Cloth, Blocks, Straw, Checker, Bark, Snow, Leaves, Panels, Planks, Rubber }
+
     /// <summary>What a part is made of. Read by the SniperDuel/Kit shader from the vertices.</summary>
     public struct Paint
     {
         public Color Color;
         public float Metal, Smooth, Glow, Skin;
+        public Detail Tex;
+        public float Scale;     // repeats of the detail per metre
+        public float Worn;      // how much lighter rubbed edges are
 
         public Paint(string hex, float metal = 0f, float smooth = 0.3f, float glow = 0f, float skin = 0f)
         {
@@ -17,6 +23,24 @@ namespace SniperDuel.Gameplay
             Smooth = smooth;
             Glow = glow;
             Skin = skin;
+            Tex = Detail.Plain;
+            Scale = 1f;
+            Worn = 0f;
+        }
+
+        public Paint Wear(float k)
+        {
+            var p = this;
+            p.Worn = k;
+            return p;
+        }
+
+        public Paint With(Detail tex, float scale = 1f)
+        {
+            var p = this;
+            p.Tex = tex;
+            p.Scale = scale;
+            return p;
         }
 
         public Paint Shade(float k)
@@ -36,6 +60,10 @@ namespace SniperDuel.Gameplay
         readonly List<Vector3> verts = new List<Vector3>(), normals = new List<Vector3>();
         readonly List<Color> colors = new List<Color>();
         readonly List<Vector4> data = new List<Vector4>();
+        readonly List<Vector3> detail = new List<Vector3>();    // u, v, layer
+        readonly List<int> solid = new List<int>();             // which part a vertex belongs to, for Pieces
+        int part;
+        int grain = -1;         // axis the wood grain or brushing follows on the current part
         readonly List<int> tris = new List<int>();
         Matrix4x4 m = Matrix4x4.identity;
         readonly Stack<Matrix4x4> stack = new Stack<Matrix4x4>();
@@ -55,13 +83,35 @@ namespace SniperDuel.Gameplay
         public void Push(Vector3 at, float yaw = 0f, float scale = 1f) => Push(at, Quaternion.Euler(0f, yaw, 0f), scale);
         public void Pop() => m = stack.Pop();
 
-        int Vert(Vector3 p, Vector3 n)
+        int Vert(Vector3 p, Vector3 n) => Vert(p, n, BoxUv(p, n));
+
+        /// <param name="uv">In metres; the paint decides how often its detail repeats.</param>
+        int Vert(Vector3 p, Vector3 n, Vector2 uv)
         {
             verts.Add(m.MultiplyPoint3x4(p));
             normals.Add(m.MultiplyVector(n).normalized);
             colors.Add(Use.Color);
             data.Add(new Vector4(Use.Metal, Use.Smooth, Use.Glow, Use.Skin));
+            float k = Use.Scale * ((Vector3)m.GetColumn(0)).magnitude;
+            detail.Add(new Vector3(uv.x * k + part * 0.37f, uv.y * k + part * 0.61f, (int)Use.Tex)); // parts don't repeat each other
+            solid.Add(part);
             return verts.Count - 1;
+        }
+
+        Vector2 BoxUv(Vector3 p, Vector3 n)
+        {
+            float x = Mathf.Abs(n.x), y = Mathf.Abs(n.y), z = Mathf.Abs(n.z);
+            int a = x >= y && x >= z ? 2 : 0, b = y > x && y >= z ? 2 : 1;
+            return grain == a ? new Vector2(p[b], p[a]) : new Vector2(p[a], p[b]);
+        }
+
+        static bool Directional(Detail d) => d == Detail.Wood || d == Detail.Metal || d == Detail.Straw || d == Detail.Bark || d == Detail.Planks;
+
+        /// <summary>Starts a new solid. Grainy materials run along its longest side.</summary>
+        void Part(Vector3 size)
+        {
+            part++;
+            grain = !Directional(Use.Tex) ? -1 : size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
         }
 
         /// <summary>Adds a triangle facing the way its normals point.</summary>
@@ -97,6 +147,7 @@ namespace SniperDuel.Gameplay
         /// <summary>Box with optional chamfered edges, which catch the light and look far less like a block.</summary>
         public void Box(Vector3 c, Vector3 size, float bevel = 0f)
         {
+            Part(size);
             Vector3 h = size * 0.5f;
             float b = Mathf.Min(bevel, Mathf.Min(h.x, Mathf.Min(h.y, h.z)) * 0.95f);
             for (int axis = 0; axis < 3; axis++)
@@ -127,7 +178,10 @@ namespace SniperDuel.Gameplay
                             p[v] = sv * (h[v] - (first ? b : 0f));
                             return c + p;
                         }
-                        Quad(P(-1, true), P(1, true), P(1, false), P(-1, false), c);
+                        Vector3 nu = Vector3.zero, nv = Vector3.zero;
+                        nu[u] = su;
+                        nv[v] = sv;
+                        Rim(P(-1, true), P(1, true), P(1, false), P(-1, false), nu, nv);
                     }
             for (int x = -1; x <= 1; x += 2)
                 for (int y = -1; y <= 1; y += 2)
@@ -139,16 +193,19 @@ namespace SniperDuel.Gameplay
         public void Rod(Vector3 from, Vector3 to, float r0, float r1 = -1f, int sides = 12, bool cap0 = true, bool cap1 = true)
         {
             if (r1 < 0f) r1 = r0;
+            Part(Vector3.zero);
             Vector3 d = (to - from).normalized;
             Vector3 u = Vector3.Cross(d, Mathf.Abs(d.y) > 0.9f ? Vector3.right : Vector3.up).normalized, v = Vector3.Cross(d, u);
             float slope = (r0 - r1) / Mathf.Max(0.0001f, Vector3.Distance(from, to));
             int start = verts.Count;
+            float around = Mathf.Max(1f, Mathf.Round(Mathf.PI * (r0 + r1) * Use.Scale)) / Use.Scale, length = Vector3.Distance(from, to);
+            if (Mathf.PI * (r0 + r1) * Use.Scale < 0.7f) around = Mathf.PI * (r0 + r1);
             for (int i = 0; i <= sides; i++)
             {
                 float a = i * Mathf.PI * 2f / sides;
                 Vector3 o = u * Mathf.Cos(a) + v * Mathf.Sin(a);
-                Vert(from + o * r0, o + d * slope);
-                Vert(to + o * r1, o + d * slope);
+                Vert(from + o * r0, o + d * slope, new Vector2(around * i / sides, 0f));
+                Vert(to + o * r1, o + d * slope, new Vector2(around * i / sides, length));
             }
             for (int i = 0; i < sides; i++)
             {
@@ -194,6 +251,7 @@ namespace SniperDuel.Gameplay
         /// </summary>
         public void Slab(float halfWidth, float bevel, params Vector2[] outline)
         {
+            Part(Vector3.forward);
             float area = 0f;
             for (int i = 0; i < outline.Length; i++) { var p = outline[i]; var q = outline[(i + 1) % outline.Length]; area += p.x * q.y - q.x * p.y; }
             var pts = new List<Vector2>(outline);
@@ -219,7 +277,7 @@ namespace SniperDuel.Gameplay
                     {
                         int j = (i + 1) % n;
                         Vector2 e = (pts[j] - pts[i]).normalized;
-                        Edge(new Vector3(outer, inset[i].y, inset[i].x), new Vector3(outer, inset[j].y, inset[j].x), new Vector3(rim, pts[j].y, pts[j].x), new Vector3(rim, pts[i].y, pts[i].x), new Vector3(s, -e.x, e.y));
+                        Rim(new Vector3(outer, inset[i].y, inset[i].x), new Vector3(outer, inset[j].y, inset[j].x), new Vector3(rim, pts[j].y, pts[j].x), new Vector3(rim, pts[i].y, pts[i].x), new Vector3(s, 0f, 0f), new Vector3(0f, -e.x, e.y));
                     }
             }
             float w = halfWidth - bevel;
@@ -236,6 +294,91 @@ namespace SniperDuel.Gameplay
             int i = Vert(a, n), j = Vert(b, n), k = Vert(c, n), l = Vert(d, n);
             Tri(i, j, k);
             Tri(i, k, l);
+        }
+
+        /// <summary>Chamfer that looks rounded: a and b belong to the first face, c and d to the second.</summary>
+        void Rim(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 n0, Vector3 n1)
+        {
+            var keep = Use;
+            if (Use.Worn > 0f) Use.Color = Color.Lerp(Use.Color, Color.Lerp(Use.Color * 1.7f, new Color(0.75f, 0.78f, 0.82f), 0.35f), Use.Worn);
+            int i = Vert(a, n0), j = Vert(b, n0), k = Vert(c, n1), l = Vert(d, n1);
+            Tri(i, j, k);
+            Tri(i, k, l);
+            Use = keep;
+        }
+
+        /// <summary>
+        /// Turned on a lathe along +Z: barrels, scopes, suppressors. Points are (z, radius); steps get a crisp edge, gentle
+        /// slopes are shaded smoothly. Closed at both ends unless the radius there is meant to be open.
+        /// </summary>
+        public void Lathe(float x, float y, int sides, bool caps, params Vector2[] p)
+        {
+            Part(Vector3.zero);
+            var normal = new Vector2[p.Length - 1]; // (z, r)
+            for (int i = 0; i < normal.Length; i++) { Vector2 d = p[i + 1] - p[i]; normal[i] = new Vector2(-d.y, d.x).normalized; }
+            float run = 0f, widest = 0f;
+            foreach (var q in p) widest = Mathf.Max(widest, q.y);
+            bool turned = Use.Tex == Detail.Metal || Use.Tex == Detail.Plain || Use.Tex == Detail.Rubber; // rings from the lathe
+            float turn = turned ? 0.02f : Mathf.Max(1f, Mathf.Round(Mathf.PI * 2f * widest * Use.Scale)) / Use.Scale / (Mathf.PI * 2f);
+            for (int s = 0; s < normal.Length; s++)
+            {
+                Vector2 n0 = normal[s], n1 = normal[s];
+                if (s > 0 && Vector2.Dot(normal[s - 1], n0) > 0.75f) n0 = (n0 + normal[s - 1]).normalized;
+                if (s + 1 < normal.Length && Vector2.Dot(normal[s + 1], n1) > 0.75f) n1 = (n1 + normal[s + 1]).normalized;
+                float len = Vector2.Distance(p[s], p[s + 1]);
+                if (len < 1e-6f) continue;
+                int start = verts.Count;
+                for (int i = 0; i <= sides; i++)
+                {
+                    float a = (i + 0.5f) * Mathf.PI * 2f / sides, c = Mathf.Cos(a), q = Mathf.Sin(a);
+                    Vert(new Vector3(x + c * p[s].y, y + q * p[s].y, p[s].x), new Vector3(c * n0.y, q * n0.y, n0.x), new Vector2(a * turn, run));
+                    Vert(new Vector3(x + c * p[s + 1].y, y + q * p[s + 1].y, p[s + 1].x), new Vector3(c * n1.y, q * n1.y, n1.x), new Vector2(a * turn, run + len));
+                }
+                run += len;
+                for (int i = 0; i < sides; i++)
+                {
+                    int a = start + i * 2;
+                    if (p[s].y > 0f) Tri(a, a + 1, a + 2);
+                    if (p[s + 1].y > 0f) Tri(a + 1, a + 3, a + 2);
+                }
+            }
+            if (!caps) return;
+            Disc(new Vector3(x, y, p[0].x), Vector3.back, Vector3.right, Vector3.up, p[0].y, sides);
+            Disc(new Vector3(x, y, p[p.Length - 1].x), Vector3.forward, Vector3.right, Vector3.up, p[p.Length - 1].y, sides);
+        }
+
+        /// <summary>Cross-section (x, y) drawn along Z, chamfered at both ends: handguards, rails, shrouds. Convex outlines.</summary>
+        /// <param name="end">Size of the far end compared with the near one.</param>
+        public void Prism(float z0, float z1, float bevel, Vector2[] outline, float end = 1f, float pivotY = 0f)
+        {
+            Part(Vector3.forward);
+            int n = outline.Length;
+            Vector2 mid = Vector2.zero;
+            foreach (var o in outline) mid += o / n;
+            Vector3 At(int i, float z, float shrink, float size)
+            {
+                Vector2 o = outline[i % n];
+                o += (mid - o).normalized * shrink;
+                return new Vector3(o.x * size, pivotY + (o.y - pivotY) * size, z);
+            }
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 e = (outline[(i + 1) % n] - outline[i]).normalized;
+                Vector2 o = new Vector2(e.y, -e.x);
+                if (Vector2.Dot(o, (outline[i] + outline[(i + 1) % n]) * 0.5f - mid) < 0f) o = -o;
+                Vector3 side = new Vector3(o.x, o.y, 0f);
+                Edge(At(i, z0 + bevel, 0f, 1f), At(i + 1, z0 + bevel, 0f, 1f), At(i + 1, z1 - bevel, 0f, end), At(i, z1 - bevel, 0f, end), side);
+                if (bevel <= 0f) continue;
+                Rim(At(i, z0, bevel, 1f), At(i + 1, z0, bevel, 1f), At(i + 1, z0 + bevel, 0f, 1f), At(i, z0 + bevel, 0f, 1f), Vector3.back, side);
+                Rim(At(i, z1, bevel, end), At(i + 1, z1, bevel, end), At(i + 1, z1 - bevel, 0f, end), At(i, z1 - bevel, 0f, end), Vector3.forward, side);
+            }
+            for (int s = 0; s < 2; s++)
+            {
+                float z = s == 0 ? z0 : z1, size = s == 0 ? 1f : end;
+                int start = verts.Count;
+                for (int i = 0; i < n; i++) Vert(At(i, z, bevel, size), s == 0 ? Vector3.back : Vector3.forward);
+                for (int i = 1; i < n - 1; i++) Tri(start, start + i, start + i + 1);
+            }
         }
 
         /// <summary>Ear clipping for a counter-clockwise outline.</summary>
@@ -266,6 +409,7 @@ namespace SniperDuel.Gameplay
         /// <summary>Part of an ellipsoid between two heights (-1 bottom .. 1 top): domes, helmets, canopies.</summary>
         public void Dome(Vector3 c, Vector3 radius, float from = -1f, float to = 1f, int sides = 16, int rings = 8)
         {
+            Part(Vector3.zero);
             int start = verts.Count;
             float a0 = Mathf.Asin(Mathf.Clamp(from, -1f, 1f)), a1 = Mathf.Asin(Mathf.Clamp(to, -1f, 1f));
             for (int r = 0; r <= rings; r++)
@@ -275,7 +419,8 @@ namespace SniperDuel.Gameplay
                 {
                     float b = i * Mathf.PI * 2f / sides;
                     var d = new Vector3(Mathf.Sin(b) * k, y, Mathf.Cos(b) * k);
-                    Vert(c + Vector3.Scale(d, radius), new Vector3(d.x / radius.x, d.y / radius.y, d.z / radius.z).normalized);
+                    Vert(c + Vector3.Scale(d, radius), new Vector3(d.x / radius.x, d.y / radius.y, d.z / radius.z).normalized,
+                        new Vector2(b * Mathf.Max(radius.x, radius.z), a * radius.y));
                 }
             }
             int row = sides + 1;
@@ -288,28 +433,156 @@ namespace SniperDuel.Gameplay
                 }
         }
 
-        /// <summary>Faceted boulder.</summary>
+        static float Hash(int x, int y, int z)
+        {
+            unchecked
+            {
+                uint h = (uint)(x * 374761393 + y * 668265263 + z * 1274126177);
+                h = (h ^ (h >> 13)) * 1274126177u;
+                return ((h ^ (h >> 16)) & 0xffffff) / 16777215f;
+            }
+        }
+
+        static float Noise(Vector3 p)
+        {
+            int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y), z = Mathf.FloorToInt(p.z);
+            float u = p.x - x, v = p.y - y, w = p.z - z;
+            u *= u * (3f - 2f * u); v *= v * (3f - 2f * v); w *= w * (3f - 2f * w);
+            float L(int yy, int zz) => Mathf.Lerp(Hash(x, yy, zz), Hash(x + 1, yy, zz), u);
+            return Mathf.Lerp(Mathf.Lerp(L(y, z), L(y + 1, z), v), Mathf.Lerp(L(y, z + 1), L(y + 1, z + 1), v), w);
+        }
+
+        /// <summary>Boulder: a lumpy ball with a few broken faces and rounded edges.</summary>
         public void Rock(Vector3 c, Vector3 radius, int seed, float rough = 0.22f, int sides = 9, int rings = 5)
         {
+            Part(Vector3.zero);
+            if (Mathf.Max(radius.x, radius.z) > 0.3f) { sides = Mathf.RoundToInt(sides * 1.8f); rings = Mathf.RoundToInt(rings * 1.9f); }
             var rng = new System.Random(seed);
-            var p = new Vector3[rings + 1, sides];
-            for (int r = 0; r <= rings; r++)
+            float N() => (float)rng.NextDouble() * 2f - 1f;
+            var off = new Vector3(N(), N(), N()) * 50f;
+            var cuts = new (Vector3 n, float d)[rough > 0.15f ? 8 : 0];
+            for (int i = 0; i < cuts.Length; i++) cuts[i] = (new Vector3(N(), N() * 0.8f + 0.15f, N()).normalized, 0.98f - (float)rng.NextDouble() * rough);
+            Vector3 At(float a, float b)
             {
-                float a = Mathf.Lerp(-Mathf.PI / 2f, Mathf.PI / 2f, r / (float)rings);
-                float same = 1f + ((float)rng.NextDouble() - 0.5f) * rough;
-                for (int i = 0; i < sides; i++)
+                var d = new Vector3(Mathf.Sin(b) * Mathf.Cos(a), Mathf.Sin(a), Mathf.Cos(b) * Mathf.Cos(a));
+                float r = 1f + ((Noise(d * 1.6f + off) - 0.5f) * 1.5f + (Noise(d * 4.1f + off) - 0.5f) * 0.6f) * rough;
+                foreach (var (n, l) in cuts)
                 {
-                    float b = (i + (r % 2) * 0.5f) * Mathf.PI * 2f / sides, k = r == 0 || r == rings ? same : 1f + ((float)rng.NextDouble() - 0.5f) * 2f * rough;
-                    p[r, i] = c + Vector3.Scale(new Vector3(Mathf.Sin(b) * Mathf.Cos(a), Mathf.Sin(a), Mathf.Cos(b) * Mathf.Cos(a)) * k, radius);
+                    float t = Vector3.Dot(d, n);
+                    if (t > 0.05f) { float q = l / t; if (q < r) r = Mathf.Lerp(r, q, 0.9f); }
                 }
+                return Vector3.Scale(d * r, radius);
             }
+            int start = verts.Count;
+            for (int r = 0; r <= rings; r++)
+                for (int i = 0; i <= sides; i++)
+                {
+                    float a = Mathf.Lerp(-Mathf.PI / 2f, Mathf.PI / 2f, r / (float)rings), b = i % sides * Mathf.PI * 2f / sides;
+                    const float e = 0.12f;
+                    float a1 = Mathf.Clamp(a, -1.45f, 1.45f);
+                    Vector3 p = At(a, b), n = Vector3.Cross(At(a1 + e, b) - At(a1 - e, b), At(a1, b + e) - At(a1, b - e));
+                    if (Vector3.Dot(n, p) < 0f) n = -n;
+                    Vert(c + p, n.sqrMagnitude > 1e-12f ? n.normalized : p.normalized);
+                }
+            int row = sides + 1;
             for (int r = 0; r < rings; r++)
                 for (int i = 0; i < sides; i++)
                 {
-                    int j = (i + 1) % sides;
-                    if (r % 2 == 0) { Flat(p[r, i], p[r, j], p[r + 1, i], c); Flat(p[r, j], p[r + 1, j], p[r + 1, i], c); }
-                    else { Flat(p[r, i], p[r, j], p[r + 1, j], c); Flat(p[r, i], p[r + 1, j], p[r + 1, i], c); }
+                    int a = start + r * row + i;
+                    if (r > 0) Tri(a, a + 1, a + row);
+                    if (r < rings - 1) Tri(a + 1, a + row + 1, a + row);
                 }
+        }
+
+        /// <summary>Rock face hanging down from y 0 towards -Z, with cracks, ledges and overhangs. The paint may depend on the place.</summary>
+        public void Cliff(float halfWidth, float depth, float z, int seed, System.Func<float, float, Paint> paint, float rough = 1f)
+        {
+            part++;
+            var off = new Vector3(seed * 5.13f, seed * 2.71f, seed * 9.1f);
+            float Out(float x, float y)
+            {
+                float a = Noise(new Vector3(x * 0.32f, y * 0.42f, 0f) + off) * 1.1f, crack = Mathf.Abs(Noise(new Vector3(x * 0.62f, y * 0.25f, 3f) + off) * 2f - 1f);
+                float block = Noise(new Vector3(x * 1.15f, y * 1.5f, 7f) + off), ledge = Mathf.Repeat(y * 0.34f + Noise(new Vector3(x * 0.4f, 0f, 11f) + off) * 0.9f, 1f);
+                return (a + Mathf.Min(crack, 0.35f) * 1.5f + Mathf.Round(block * 4f) * 0.09f + block * 0.3f + Mathf.SmoothStep(0f, 0.4f, Mathf.Min(ledge, (1f - ledge) * 4f)) + Noise(new Vector3(x * 3.4f, y * 3.9f, 5f) + off) * 0.16f - 1.1f) * rough * Mathf.Clamp01(-y * 0.7f + 0.15f);
+            }
+            int nx = Mathf.RoundToInt(halfWidth * 7f), ny = Mathf.RoundToInt(Mathf.Min(depth, 16f) * 3.4f), start = verts.Count;
+            for (int j = 0; j <= ny; j++)
+                for (int i = 0; i <= nx; i++)
+                {
+                    float t = j / (float)ny, x = Mathf.Lerp(-halfWidth, halfWidth, i / (float)nx), y = -depth * Mathf.Pow(t, 1.25f);
+                    const float e = 0.09f;
+                    float o = Out(x, y);
+                    var n = new Vector3((Out(x - e, y) - Out(x + e, y)) / (2f * e), (Out(x, y - e) - Out(x, y + e)) / (2f * e), -1f).normalized;
+                    Use = paint(x, y).Shade(0.72f + 0.32f * Mathf.Clamp01(o + 0.6f));
+                    Vert(new Vector3(x, y, z - o), n);
+                }
+            for (int j = 0; j < ny; j++)
+                for (int i = 0; i < nx; i++)
+                {
+                    int a = start + j * (nx + 1) + i;
+                    Tri(a, a + 1, a + nx + 1);
+                    Tri(a + 1, a + nx + 2, a + nx + 1);
+                }
+        }
+
+        /// <summary>A mountain with ridges and gullies; snow (or grass, or sand) lies above <paramref name="line"/> (0..1 of the height) where it isn't too steep.</summary>
+        public void Mountain(Vector3 at, float r, float h, int seed, Paint rock, Paint cap, float line, int sides = 60, int rings = 22)
+        {
+            part++;
+            var off = new Vector3(seed * 3.17f, seed * 1.31f, seed * 7.7f);
+            float High(float x, float z)
+            {
+                float d = Mathf.Sqrt(x * x + z * z), a = 0f, w = 0.5f, f = 2.1f;
+                for (int o = 0; o < 4; o++) { a += w * (1f - Mathf.Abs(Noise(new Vector3(x * f, o * 5f, z * f) + off) * 2f - 1f)); w *= 0.5f; f *= 2.1f; }
+                return Mathf.Pow(Mathf.Clamp01(1f - d), 1.05f) * (0.2f + a * a * 1.35f);
+            }
+            int start = verts.Count;
+            for (int i = 0; i <= rings; i++)
+                for (int s = 0; s <= sides; s++)
+                {
+                    float d = Mathf.Pow(i / (float)rings, 1.2f), a = s % sides * Mathf.PI * 2f / sides, x = Mathf.Sin(a) * d, z = Mathf.Cos(a) * d, y = High(x, z);
+                    const float e = 0.03f;
+                    var n = new Vector3((High(x - e, z) - High(x + e, z)) * h / (2f * e * r), 1f, (High(x, z - e) - High(x, z + e)) * h / (2f * e * r)).normalized;
+                    float lie = y + (n.y - 0.55f) * 0.5f + (Noise(new Vector3(x * 9f, 1f, z * 9f) + off) - 0.5f) * 0.25f;
+                    Use = lie > line ? cap : rock;
+                    Vert(at + new Vector3(x * r, y * h, z * r), n);
+                }
+            int row = sides + 1;
+            for (int i = 0; i < rings; i++)
+                for (int s = 0; s < sides; s++)
+                {
+                    int a = start + i * row + s;
+                    if (i > 0) Tri(a, a + 1, a + row);
+                    Tri(a + 1, a + row + 1, a + row);
+                }
+        }
+
+        /// <summary>One leaf or blade, seen from both sides. <paramref name="light"/> is where its light comes from (its normal).</summary>
+        public void Leaf(Vector3 root, Vector3 along, Vector3 wide, Vector3 light, float belly = 0.45f)
+        {
+            int a = Vert(root, light), b = Vert(root + along * belly + wide, light), c = Vert(root + along, light), d = Vert(root + along * belly - wide, light);
+            tris.Add(a); tris.Add(b); tris.Add(c); tris.Add(a); tris.Add(c); tris.Add(d);
+            tris.Add(a); tris.Add(c); tris.Add(b); tris.Add(a); tris.Add(d); tris.Add(c);
+        }
+
+        /// <summary>A clump of leaves: a soft body with loose leaves all over it.</summary>
+        public void Foliage(Vector3 c, Vector3 radius, int seed, int leaves, float size)
+        {
+            var paint = Use;
+            Use = paint.Shade(0.62f).With(Detail.Leaves, 1.4f / Mathf.Max(0.2f, size * 4f));
+            Rock(c, radius * 0.9f, seed, 0.14f, 8, 5);
+            var rng = new System.Random(seed);
+            float N() => (float)rng.NextDouble() * 2f - 1f;
+            part++;
+            for (int i = 0; i < leaves; i++)
+            {
+                var d = new Vector3(N(), N() * 0.9f + 0.15f, N()).normalized;
+                Use = paint.Shade(0.75f + (float)rng.NextDouble() * 0.5f + d.y * 0.12f);
+                Vector3 along = (d + new Vector3(N(), N() - 0.35f, N()) * 0.9f).normalized * size * (0.7f + (float)rng.NextDouble() * 0.6f);
+                Vector3 wide = Vector3.Cross(along, new Vector3(N(), N(), N())).normalized * along.magnitude * 0.3f;
+                Leaf(c + Vector3.Scale(d, radius) * (0.86f + 0.12f * (float)rng.NextDouble()) - along * 0.25f, along, wide, (d + Vector3.up * 0.35f).normalized);
+            }
+            Use = paint;
         }
 
         /// <summary>Reshapes everything built so far. <paramref name="map"/> must treat each axis on its own (no turning).</summary>
@@ -324,6 +597,63 @@ namespace SniperDuel.Gameplay
             }
         }
 
+        /// <summary>Darkens everything close to the ground (and to `floor` in general), where light hardly gets.</summary>
+        public MeshKit Grounded(float height = 0.45f, float dark = 0.45f, float floor = 0f)
+        {
+            for (int i = 0; i < verts.Count; i++)
+            {
+                var c = colors[i];
+                float y = verts[i].y - floor;
+                if (y < -0.05f) continue;
+                c.a = Mathf.Lerp(dark, 1f, Mathf.Clamp01(y / height)) * (normals[i].y < -0.5f ? 0.6f : 1f);
+                colors[i] = c;
+            }
+            return this;
+        }
+
+        /// <summary>The same model as loose groups of parts, for falling apart. Pivots are at the pieces' centres.</summary>
+        public List<(Mesh mesh, Vector3 at, Vector3 size)> Pieces(int count, int seed)
+        {
+            var centre = new Dictionary<int, Bounds>();
+            for (int i = 0; i < verts.Count; i++)
+                if (centre.TryGetValue(solid[i], out var b)) { b.Encapsulate(verts[i]); centre[solid[i]] = b; }
+                else centre[solid[i]] = new Bounds(verts[i], Vector3.zero);
+            var parts = new List<int>(centre.Keys);
+            var rng = new System.Random(seed);
+            var cores = new List<Vector3>();
+            for (int i = 0; i < Mathf.Min(count, parts.Count); i++) cores.Add(centre[parts[rng.Next(parts.Count)]].center);
+            var groupOf = new Dictionary<int, int>();
+            foreach (int p in parts)
+            {
+                int best = 0;
+                for (int i = 1; i < cores.Count; i++) if ((cores[i] - centre[p].center).sqrMagnitude < (cores[best] - centre[p].center).sqrMagnitude) best = i;
+                groupOf[p] = best;
+            }
+            var result = new List<(Mesh, Vector3, Vector3)>();
+            for (int g = 0; g < cores.Count; g++)
+            {
+                var k = new MeshKit();
+                var map = new Dictionary<int, int>();
+                for (int t = 0; t < tris.Count; t++)
+                {
+                    int v = tris[t];
+                    if (groupOf[solid[v]] != g) continue;
+                    if (!map.TryGetValue(v, out int w))
+                    {
+                        map[v] = w = k.verts.Count;
+                        k.verts.Add(verts[v]); k.normals.Add(normals[v]); k.colors.Add(colors[v]); k.data.Add(data[v]); k.detail.Add(detail[v]); k.solid.Add(0);
+                    }
+                    k.tris.Add(w);
+                }
+                if (k.tris.Count == 0) continue;
+                var box = new Bounds(k.verts[0], Vector3.zero);
+                foreach (var v in k.verts) box.Encapsulate(v);
+                for (int i = 0; i < k.verts.Count; i++) k.verts[i] -= box.center;
+                result.Add((k.ToMesh("Piece"), box.center, box.size));
+            }
+            return result;
+        }
+
         public Mesh ToMesh(string name)
         {
             var mesh = new Mesh { name = name, indexFormat = verts.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
@@ -331,6 +661,7 @@ namespace SniperDuel.Gameplay
             mesh.SetNormals(normals);
             mesh.SetColors(colors);
             mesh.SetUVs(0, data);
+            mesh.SetUVs(1, detail);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateBounds();
             return mesh;

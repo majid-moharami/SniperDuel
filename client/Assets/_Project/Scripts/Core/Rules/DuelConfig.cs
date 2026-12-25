@@ -9,7 +9,7 @@ namespace SniperDuel.Rules
         public int MaxHp = 100;
         public float RoundPrepSeconds = 3f;
         public float HidingSeconds = 6f;
-        public float AimingSeconds = 12f;
+        public float AimingSeconds = 15f;
         public float ResolveMinSeconds = 0.4f;   // shortest wait after a shot; slower rifles wait longer (WeaponStats.CycleSeconds)
         public float HitPauseSeconds = 1.3f;     // a hit ends the turn; this long to see it before the roles swap
         public float ChunkSettleMaxSeconds = 3f; // physics settle window cap
@@ -34,7 +34,8 @@ namespace SniperDuel.Rules
         public float BarrelHurtRadius = 4.2f;    // wider than the radius that breaks walls
         public float PierceFloor = 0.4f;         // a bullet never keeps less than this share of its damage
         public int MaxPierced = 8;
-        public int PropBlastDamage = 110;        // barrel explosion at a prop's centre
+        public int BarrelCoverHits = 3;          // hits a barrel deals to cover right next to it, down to 1 at the edge
+        public float HoleGrowth = 0.35f;         // every further hit on a wall tears a bigger hole
         public int GadgetCharges = 1;            // of each gadget, per match
 
         public static DuelConfig Default => new DuelConfig();

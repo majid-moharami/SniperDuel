@@ -4,7 +4,9 @@
     "references": [
         "SniperDuel.Core",
         "Unity.InputSystem",
-        "NakamaRuntime"
+        "NakamaRuntime",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

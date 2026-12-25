@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using SniperDuel.App;
 using SniperDuel.Content;
+using SniperDuel.Meta;
 using SniperDuel.Protocol;
 using SniperDuel.Rules;
 using UnityEngine;
@@ -17,8 +18,8 @@ namespace SniperDuel.Gameplay
         // Metres per second the clips were made for: forward, right, back, left.
         static readonly string[] RunClips = { "Run_F", "Run_R", "Run_B", "Run_L" };
         static readonly float[] RunSpeeds = { 4.03f, 2.28f, 2.41f, 2.28f };
-        static readonly string[] CrouchClips = { "CrouchWalk_F", "CrouchWalk_R", "CrouchWalk_B", "CrouchWalk_L" };
-        static readonly float[] CrouchSpeeds = { 0.74f, 0.54f, 0.63f, 0.54f };
+        // Crouched: the aimed walk with the hips lowered and longer steps. The pack's crouch walk is made for half a metre per second.
+        const float LowForward = 0.71f, LowBack = 0.59f;
         const float CrawlSpeed = 0.55f;
 
         public string UserId { get; private set; }
@@ -38,6 +39,7 @@ namespace SniperDuel.Gameplay
         Vector2 velocity;               // smoothed, x = to the right, y = forward
         float height, bodyYaw, firingZ;
         int clipDir;
+        bool lowBack;
         MatchObstacles obstacles;
         static readonly DuelConfig rules = DuelConfig.Default;
         bool dead, visible = true;
@@ -74,6 +76,7 @@ namespace SniperDuel.Gameplay
 
         void BuildVisual(PlayerState state)
         {
+            female = HeroCatalog.Get(state.CharacterId)?.Female ?? false;
             var prefab = HeroLibrary.Prefab(state.CharacterId);
             if (prefab == null)
             {
@@ -213,6 +216,8 @@ namespace SniperDuel.Gameplay
             if (visualRoot != null) visualRoot.gameObject.SetActive(value);
         }
 
+        bool female;
+
         public void PlayFire()
         {
             if (Hero == null || !visible) return;
@@ -221,7 +226,9 @@ namespace SniperDuel.Gameplay
 
         public void PlayHit(bool headHit = false)
         {
-            if (Hero == null || dead || !visible) return;
+            if (dead) return;
+            Sfx.Cry(female, false, transform.position + Vector3.up * 1.4f);
+            if (Hero == null || !visible) return;
             Hero.PlayOnce(Stance == Stances.Prone ? "Hit_Prone" : Stance == Stances.Crouching ? "Hit_Crouch" : headHit ? "Hit_Head" : Random.value < 0.5f ? "Hit_Chest" : Random.value < 0.5f ? "Hit_ShoulderL" : "Hit_ShoulderR", 0.05f);
             Hero.SetExpression("Pain", 80f);
             CancelInvoke(nameof(RelaxFace));
@@ -237,6 +244,7 @@ namespace SniperDuel.Gameplay
         {
             if (dead) return;
             dead = true;
+            Sfx.Cry(female, true, transform.position + Vector3.up * 1.2f);
             SetVisible(true);
             if (Hero != null)
             {
@@ -299,7 +307,9 @@ namespace SniperDuel.Gameplay
             float speed = velocity.magnitude;
             bool upright = AtFiringStep || Stance == Stances.Standing || Mathf.Abs(transform.position.z) < firingZ + 0.6f;
             bool moving = speed > (upright ? 0.35f : 0.15f);
-            float wantedYaw = 0f;
+            float wantedYaw = 0f, stride = 1f, way = 0f;
+            bool low = moving && !upright && Stance == Stances.Crouching;
+            if (!low) lowBack = false;
             if (moving)
             {
                 Hero.Interrupt();
@@ -310,19 +320,30 @@ namespace SniperDuel.Gameplay
                     wantedYaw = Mathf.Abs(angle) <= 100f ? angle : angle - Mathf.Sign(angle) * 180f;
                     Hero.SetBase("Prone_Crawl", 0.2f, Mathf.Clamp(speed / CrawlSpeed, 0.6f, 2.4f));
                 }
+                else if (low)
+                {
+                    // Hips halfway towards the way, steps exactly along it.
+                    if (Mathf.Abs(angle) > (lowBack ? 85f : 110f) != lowBack) lowBack = !lowBack;
+                    way = lowBack ? Mathf.DeltaAngle(180f, angle) : angle;
+                    wantedYaw = way * 0.55f;
+                    float made = lowBack ? LowBack : LowForward;
+                    stride = Mathf.Clamp(Mathf.Sqrt(speed / made), 1f, 1.75f);
+                    Hero.SetBase(lowBack ? "AimWalk_B" : "AimWalk_F", 0.15f, Mathf.Clamp(speed / made / stride, 0.5f, 2.2f));
+                }
                 else
                 {
                     // The nearest of four clips, and a turn of the body for what is left: walks in any direction.
                     if (Mathf.Abs(Mathf.DeltaAngle(angle, clipDir * 90f)) > 55f) clipDir = Mathf.RoundToInt(Mathf.Repeat(angle, 360f) / 90f) % 4;
                     wantedYaw = Mathf.Clamp(Mathf.DeltaAngle(clipDir * 90f, angle), -45f, 45f);
-                    if (upright) Hero.SetBase(RunClips[clipDir], 0.12f, Mathf.Clamp(speed / RunSpeeds[clipDir], 0.5f, 2.2f));
-                    else Hero.SetBase(CrouchClips[clipDir], 0.15f, Mathf.Clamp(speed / CrouchSpeeds[clipDir], 0.6f, 3f));
+                    Hero.SetBase(RunClips[clipDir], 0.12f, Mathf.Clamp(speed / RunSpeeds[clipDir], 0.5f, 2.2f));
                 }
             }
             else if (AtFiringStep) Hero.SetBase("Aim_Idle", 0.12f);
             else Hero.SetBase(Stance == Stances.Prone ? "Prone_Idle" : Stance == Stances.Crouching ? "Crouch_Idle" : "Idle_Ready", 0.18f);
             bodyYaw = Mathf.LerpAngle(bodyYaw, wantedYaw, 1f - Mathf.Exp(-12f * dt));
             visualRoot.localRotation = Quaternion.Euler(0f, bodyYaw, 0f);
+            // The hips follow the way, the chest keeps facing the enemy.
+            Hero.Walk(low ? 1f : 0f, upright || low ? -bodyYaw * 0.8f : 0f, stride, way - bodyYaw);
         }
 
         /// <summary>Points the rifle along a direction (shooter and remote laser).</summary>
@@ -341,6 +362,12 @@ namespace SniperDuel.Gameplay
     /// <summary>What stands in the way on the ground. Shared with the rules, so walking looks and works the same.</summary>
     public sealed class MatchObstacles
     {
+        /// <summary>A wall took a hit. After the last one it no longer blocks anybody.</summary>
+        public void Hit(WallImpactMsg m)
+        {
+            foreach (var w in Walls) if (w.WallId == m.WallId) w.Hp = m.Shatter ? 0 : System.Math.Max(1, w.Hp - 1);
+        }
+
         public List<WallSpec> Walls = new List<WallSpec>();
         public List<PropState> Props = new List<PropState>();
         public List<BarrelState> Barrels = new List<BarrelState>();

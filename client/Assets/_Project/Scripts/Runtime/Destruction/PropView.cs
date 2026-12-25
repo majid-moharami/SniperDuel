@@ -15,17 +15,14 @@ namespace SniperDuel.Gameplay
     {
         public string PropId { get; private set; }
         public bool Broken { get; private set; }
-        /// <summary>Armoured: bullets don't get through.</summary>
-        public bool Heavy { get; private set; }
         public Surface Surface { get; private set; }
         public int Hp { get; private set; }
         public int MaxHp { get; private set; }
 
-        /// <summary>Bullet holes hang on the model so they vanish with it.</summary>
-        public Transform DecalRoot => whole != null ? whole.transform : null;
-
         PropArt art;
-        Material kit;
+        CoverDamage damage;
+        Vector3 size, lastHit;
+        string kindId;
         GameObject whole;
         Collider box;
         float shake;
@@ -39,23 +36,20 @@ namespace SniperDuel.Gameplay
             go.transform.SetPositionAndRotation(new Vector3(s.X, 0f, s.Z), Quaternion.Euler(0f, s.Yaw, 0f));
             var view = go.AddComponent<PropView>();
             view.PropId = s.PropId;
-            view.Heavy = kind.Heavy;
+            view.kindId = s.Kind;
             view.Hp = s.Hp;
             view.MaxHp = s.MaxHp;
             view.art = content.GetProp(s.Kind);
-            view.Surface = view.art != null ? view.art.surface : Surface.Wood;
+            view.Surface = view.art != null ? view.art.surface : PropFactory.SurfaceOf(s.Kind);
 
             var box = go.AddComponent<BoxCollider>();
             box.size = new Vector3(kind.Width, kind.Height, kind.Depth);
             box.center = new Vector3(0f, kind.Height * 0.5f, 0f);
             view.box = box;
+            view.size = box.size;
+            var model = PropFactory.Model(s.Kind);
 
-            if (kind.Heavy)
-            {
-                view.Surface = Surface.Metal;
-                view.kit = content.Kit;
-                view.whole = PropFactory.Create(s.Kind, go.transform, view.kit);
-            }
+            if (model != null) view.whole = model.ToObject("Model", go.transform, content.Kit);
             else if (view.art != null && view.art.whole != null)
             {
                 view.whole = Instantiate(view.art.whole, go.transform);
@@ -71,6 +65,10 @@ namespace SniperDuel.Gameplay
                 view.whole.transform.localScale = box.size;
                 view.whole.GetComponent<Renderer>().sharedMaterial = MaterialFactory.Lit(new Color(0.6f, 0.45f, 0.3f), content.placeholderMaterial);
             }
+            // Its own copy of the material, which shows this prop's bullet holes.
+            var skin = view.whole.GetComponentInChildren<Renderer>();
+            view.damage = new CoverDamage(skin.sharedMaterial, content.coverShader);
+            foreach (var r in view.whole.GetComponentsInChildren<Renderer>()) r.sharedMaterial = view.damage.Material;
             view.home = view.whole.transform.localPosition;
             if (s.Broken) view.Break(false);
             return view;
@@ -98,12 +96,25 @@ namespace SniperDuel.Gameplay
             model.transform.localPosition = new Vector3(-c.x * scale.x, 0f, -c.z * scale.z);
         }
 
+        void OnDestroy() => damage?.Release();
+
+        /// <summary>A bullet went through here: tear a hole, wider with every hit, and let cracks run from it.</summary>
+        public void Pierced(Vector3 at, Vector3 dir)
+        {
+            if (Broken) return;
+            lastHit = dir;
+            int before = MaxHp - Hp; // hits it already took
+            damage.Hit(at, dir, 0.075f + 0.04f * before, 0.5f + 0.3f * before);
+            PropFactory.Chips(transform, kindId, at, -dir);
+            PropFactory.Chips(transform, kindId, at + dir * 0.4f, dir);
+        }
+
         public void Apply(int hp, bool broken, bool cosmetic)
         {
             if (Broken) return;
             Hp = hp;
             if (broken) Break(cosmetic);
-            else if (cosmetic) shake = 0.25f;
+            else if (cosmetic) shake = 0.3f;
         }
 
         void Break(bool cosmetic)
@@ -115,8 +126,9 @@ namespace SniperDuel.Gameplay
             if (!cosmetic) return;
             Sfx.Play("prop_break", 1f, transform.position);
             Fx.Instance?.Collapse(transform.position);
-            if (Heavy) PropFactory.Wreck(transform, 1.4f, 1.2f, kit);
-            else if (art != null && art.broken != null)
+            Vector3 push = lastHit.sqrMagnitude > 0.01f ? new Vector3(lastHit.x, 0f, lastHit.z).normalized * 2.4f : Vector3.zero;
+            if (art == null || art.broken == null) PropFactory.Wreck(transform, kindId, size, push, GameContent.Load().Kit);
+            if (art != null && art.broken != null)
             {
                 var wreck = Instantiate(art.broken, transform);
                 wreck.transform.localPosition = whole.transform.localPosition;

@@ -77,7 +77,7 @@ namespace SniperDuel.Tests
         }
 
         [UnityTest]
-        public IEnumerator BulletsGoThroughWallsAndSandbagsButNotArmour()
+        public IEnumerator BulletsGoThroughEveryKindOfCover()
         {
             foreach (var w in obstacles.Walls.Where(w => w.Side == 1))
             {
@@ -91,14 +91,13 @@ namespace SniperDuel.Tests
             }
             foreach (var p in obstacles.Props.Where(p => p.Side == 1))
             {
-                bool heavy = ArenaLayouts.PropKinds[p.Kind].Heavy;
                 var a = Stand(p.X, p.Z + 1f, Stances.Prone);
                 yield return new WaitForSeconds(0.3f);
                 // From straight ahead, so only this piece is in the way.
                 Vector3 aim = a.HeadPosition;
                 var shot = ShotCaster.Trace(new Vector3(aim.x, 0.5f, p.Z - 1f), aim - new Vector3(aim.x, 0.5f, p.Z - 1f), "me", out Vector3 _);
-                if (heavy) { Assert.AreEqual(HitTypes.Blocked, shot.HitType, p.Kind); Assert.AreEqual(p.PropId, shot.PropId); }
-                else { Assert.AreEqual(HitTypes.Head, shot.HitType, p.Kind); Assert.IsTrue(shot.Pierced.Any(q => q.Id == p.PropId)); }
+                Assert.AreEqual(HitTypes.Head, shot.HitType, p.Kind);
+                Assert.IsTrue(shot.Pierced.Any(q => q.Id == p.PropId), p.Kind);
                 Object.Destroy(a.gameObject);
                 yield return null;
             }

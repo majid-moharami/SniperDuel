@@ -67,6 +67,7 @@ namespace SniperDuel.App
             content = GameContent.Load();
             nakama = NakamaService.Create(transform);
             Meta = new MetaService(nakama);
+            GraphicsQuality.Create(transform);
             cam = CameraRig.Create();
             DontDestroyOnLoad(cam.gameObject);
             Sfx.Create(transform);
@@ -112,7 +113,7 @@ namespace SniperDuel.App
             hud.Hide();
             results.Hide();
             versus.Hide();
-            Sfx.Scene(false);
+            Sfx.Scene(null);
             OpenStage();
             menu.SetSearching(null);
             menu.Show(stage);
@@ -269,7 +270,7 @@ namespace SniperDuel.App
             msg.Rewards?.TryGetValue(me, out reward);
             bool won = msg.WinnerId == me;
             EndMatch();
-            Sfx.Scene(false);
+            Sfx.Scene(null);
             OpenStage();
             var p = Meta.Profile;
             stage.SetHero(p.CharacterId, p.SkinId, p.WeaponId, p.OutfitOf(p.CharacterId));

@@ -5,8 +5,8 @@ using UnityEngine.UI;
 namespace SniperDuel.UI
 {
     /// <summary>
-    /// Movement stick. It appears under the thumb anywhere in its area and follows when the thumb runs past the rim,
-    /// so nobody has to look down for it.
+    /// Movement stick. It appears under the thumb anywhere in its area (the whole screen in a duel) and follows when the
+    /// thumb runs past the rim, so nobody has to look down for it.
     /// </summary>
     public sealed class VirtualStick : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
     {
@@ -14,7 +14,7 @@ namespace SniperDuel.UI
 
         RectTransform area, ring, knob;
         CanvasGroup group;
-        Vector2 home;
+        Vector2 home, corner;
         float radius;
         int pointer = int.MinValue;
 
@@ -22,12 +22,13 @@ namespace SniperDuel.UI
         public Vector2 Value { get; private set; }
         public bool Held => pointer != int.MinValue;
 
-        public static VirtualStick Create(string name, Transform parent, float radius, Color color)
+        public static VirtualStick Create(string name, Transform parent, float radius, Color color, Vector2 rest)
         {
             var hit = UIFactory.Image(name, parent, new Color(0f, 0f, 0f, 0f), true);
             var s = hit.gameObject.AddComponent<VirtualStick>();
             s.area = hit.rectTransform;
             s.radius = radius;
+            s.corner = rest;
             var ring = UIFactory.Image("Ring", hit.transform, new Color(1f, 1f, 1f, 0.9f));
             ring.sprite = UIFactory.Sprite("stick_ring");
             ring.Box(0.5f, 0.5f, 0f, 0f, radius * 2.3f, radius * 2.3f);
@@ -40,6 +41,12 @@ namespace SniperDuel.UI
             s.Release();
             return s;
         }
+
+        /// <summary>Where the ring waits: measured from the right and bottom edge of the area.</summary>
+        Vector2 Rest => new Vector2(area.rect.width * 0.5f + corner.x, -area.rect.height * 0.5f + corner.y);
+
+        void OnRectTransformDimensionsChange() { if (ring != null && !Held) ring.anchoredPosition = home = Rest; }
+        void OnEnable() { if (ring != null && !Held) ring.anchoredPosition = home = Rest; }
 
         Vector2 Local(PointerEventData e)
         {
@@ -80,7 +87,8 @@ namespace SniperDuel.UI
         {
             pointer = int.MinValue;
             Value = Vector2.zero;
-            ring.anchoredPosition = home = Vector2.zero;
+            home = Rest;
+            ring.anchoredPosition = home;
             knob.anchoredPosition = Vector2.zero;
             group.alpha = 0.55f;
         }

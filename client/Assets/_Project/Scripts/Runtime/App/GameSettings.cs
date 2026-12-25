@@ -15,6 +15,15 @@ namespace SniperDuel.App
             set => PlayerPrefs.SetInt(VibrationKey, value ? 1 : 0);
         }
 
+        const string GraphicsKey = "sd.graphics";
+
+        /// <summary>0 automatic, 1 high, 2 low (see GraphicsQuality).</summary>
+        public static int Graphics
+        {
+            get => PlayerPrefs.GetInt(GraphicsKey, 0);
+            set => PlayerPrefs.SetInt(GraphicsKey, Mathf.Clamp(value, 0, 2));
+        }
+
         const string MapKey = "sd.map";
 
         /// <summary>Map picked on the maps page; empty = a random unlocked one.</summary>

@@ -186,8 +186,8 @@ test('PvP: invite-only join, full sync, phases, damage and KO', () => {
     h.join('u1'); h.join('u2');
     const fulls = h.of(OP.STATE_SYNC).filter(s => s.data.full);
     assert.strictEqual(fulls.length, 2);
-    assert(fulls[0].data.walls.length === 4 && fulls[0].data.barrels.length === 4 && fulls[0].data.props.length === 6);
-    same(fulls[0].data.props[0], { propId: 'p0_0', kind: 'sandbags', side: 0, x: 2.3, z: -13.2, yaw: 0, hp: 120, maxHp: 120, broken: false });
+    assert(fulls[0].data.walls.length === 6 && fulls[0].data.barrels.length === 4 && fulls[0].data.props.length === 8);
+    same(fulls[0].data.props[0], { propId: 'p0_0', kind: 'sandbags', side: 0, x: 2.3, z: -13.2, yaw: 0, hp: 3, maxHp: 3, broken: false });
     assert(h.of(OP.STATE_SYNC).filter(s => !s.data.full).every(s => s.data.props === undefined), 'props only in the full sync');
     assert(h.until(() => h.state.phase === 'AIMING_SHOOTING_PHASE'), 'reaches aiming');
     const shooter = h.state.shooterId, defender = h.state.players[h.state.defenderId];
@@ -323,12 +323,13 @@ test('Meta RPCs: starter grant, buy, upgrade, equip', () => {
 
 test('Arenas: every layout is mirrored and random creation uses all of them', () => {
     const seen = {};
-    for (let i = 0; i < 200; i++) seen[new Harness(mod, { arenaId: undefined, trophies: 650 }).state.arenaId] = true;
-    same(Object.keys(seen).sort(), ['desert', 'harbor', 'jungle', 'neon', 'rooftop', 'snow']);
+    for (let i = 0; i < 600; i++) seen[new Harness(mod, { arenaId: undefined, trophies: 650 }).state.arenaId] = true;
+    same(Object.keys(seen).sort(), Object.keys(mod.ARENAS).sort());
+    assert.strictEqual(Object.keys(seen).length, 12);
     const expected = {
-        rooftop: { walls: ['tall_l', 'mid_c'], props: ['sandbags', 'crate', 'plate'] },
-        harbor: { walls: ['tall_r', 'low_l'], props: ['crate', 'crate', 'bunker'] },
-        neon: { walls: ['mid_l', 'mid_r'], props: ['airunit', 'barrier', 'plate'] },
+        rooftop: { walls: ['tall_l', 'mid_c', 'low_r'], props: ['sandbags', 'crate', 'plate', 'airunit'] },
+        harbor: { walls: ['tall_r', 'low_l', 'mid_b'], props: ['crate', 'crate', 'bunker', 'barrier'] },
+        neon: { walls: ['mid_l', 'mid_r', 'tall_b'], props: ['airunit', 'barrier', 'plate', 'tires'] },
     };
     for (const id in expected) {
         const s = new Harness(mod, { arenaId: id }).state;
@@ -490,14 +491,14 @@ test('Gadgets: wrong role, wrong phase, no charge and unknown ids are denied for
     assert.strictEqual(g.gadget(g.shooter, 'FRAG', 0).data.reason, 'wrong_phase', 'not while resolving');
 });
 
-test('Props take weapon damage, break once, and invalid or broken props are a miss', () => {
+test('Props count bullets, break once, and invalid or broken props are a miss', () => {
     const h = duel();
     h.state.shotsLeft = 9;
     const shootProp = (propId) => { h.until(() => h.state.phase === AIMING); return h.shoot(propShot(propId)); };
     let r = shootProp('p0_1');
     assert.strictEqual(r.hitType, 'MISS', 'it went through and hit nobody');
     assert.strictEqual(r.pierced[0].id, 'p0_1');
-    same(h.last(OP.PROP_STATE).data, { propId: 'p0_1', hp: 20, broken: false });
+    same(h.last(OP.PROP_STATE).data, { propId: 'p0_1', hp: 1, broken: false });
     shootProp('p0_1');
     same(h.last(OP.PROP_STATE).data, { propId: 'p0_1', hp: 0, broken: true });
     assert.strictEqual(h.shooter.stats.coverBroken, 1);
@@ -516,17 +517,16 @@ test('Barrels damage props by horizontal distance and count as broken cover', ()
     const h = duel();
     h.move(h.defender.side === 0 ? -5 : 5, 'STAND', 17.5);   // clear of both blasts, or a hit would end the turn
     h.shoot({ hitType: 'BARREL', barrelId: 'b0_0' });   // 1.1,-12.4 vs sandbags 2.3,-13.2
-    const d = Math.hypot(1.2, 0.8);
-    same(h.of(OP.PROP_STATE).map(s => s.data), [{ propId: 'p0_0', hp: 120 - Math.round(110 * (1 - d / 2.6)), broken: false }]);
+    same(h.of(OP.PROP_STATE).map(s => s.data).filter(p => p.propId === 'p0_0'), [{ propId: 'p0_0', hp: 2, broken: false }]);
     assert.strictEqual(h.shooter.stats.coverBroken, 1, 'the barrel');
     h.until(() => h.state.phase === AIMING);
-    h.state.props.find(p => p.propId === 'p1_0').hp = 10;
+    h.state.props.find(p => p.propId === 'p1_0').hp = 1;
     h.shoot({ hitType: 'BARREL', barrelId: 'b1_0' });
-    assert(h.last(OP.PROP_STATE).data.broken);
+    assert(h.state.props.find(p => p.propId === 'p1_0').broken);
     assert.strictEqual(h.shooter.stats.coverBroken, 3, 'second barrel and the prop it broke');
 });
 
-test('Sudden death multiplies shots, frags and prop damage from round 9, not barrels', () => {
+test('Sudden death multiplies shots and frags from round 9, not what cover takes', () => {
     const at = (round) => { const h = duel(); h.state.round = round; return h; };
     assert.strictEqual(at(8).shootDefender('BODY').damageDealt, 40);
     const h = at(9);
@@ -537,20 +537,17 @@ test('Sudden death multiplies shots, frags and prop damage from round 9, not bar
 
     const p = at(9);
     p.shoot(propShot('p0_0'));
-    assert.strictEqual(p.last(OP.PROP_STATE).data.hp, 60);
+    assert.strictEqual(p.last(OP.PROP_STATE).data.hp, 2);
     const f = at(9);
     f.move(0);
     f.gadget(f.shooter, 'FRAG', 0);
     f.step(15);
     assert.strictEqual(f.defender.hp, 100 - Math.round(45 * 1.5));
-    const b = at(9);
-    b.shoot({ hitType: 'BARREL', barrelId: 'b0_0' });
-    assert.strictEqual(b.last(OP.PROP_STATE).data.hp, 120 - Math.round(110 * (1 - Math.hypot(1.2, 0.8) / 2.6)));
 });
 
 test('Bot: props are cover until broken, low ones need a crouch', () => {
     const h = new Harness(mod, { bot: true, humanId: 'u1' });
-    const near = (x) => mod.botCoverSpots(h.state, 0).filter(s => Math.abs(s.x - x) < 0.5);
+    const near = (x) => mod.botCoverSpots(h.state, 0).filter(s => Math.abs(s.x - x) < 0.5 && s.z > -14.8);
     assert(near(4.3).length >= 3 && near(4.3).every(s => s.crouch), 'crouch behind the crate');
     assert(near(-2.8).length >= 1 && near(-2.8).every(s => !s.crouch), 'stand behind the tall wall');
     h.state.props.find(p => p.propId === 'p0_1').broken = true;
@@ -804,26 +801,33 @@ test('A bullet goes through walls and props, breaks them, loses damage and still
     assert.strictEqual(r.damageDealt, Math.round(40 * 0.75 * 0.75));
     assert.strictEqual(r.pierced.length, 2);
     assert.strictEqual(h.of(OP.WALL_IMPACT).length, 1, 'the wall is carved');
-    assert.strictEqual(h.last(OP.PROP_STATE).data.hp, 80, 'the sandbags are damaged');
+    assert.strictEqual(h.last(OP.PROP_STATE).data.hp, 2, 'the sandbags are damaged');
     const g = duel();
     const many = g.shoot(hitOn(g.defender, 'BODY', Array(20).fill({ kind: 'COVER' })));
     assert.strictEqual(many.pierced.length, 8, 'capped');
     assert.strictEqual(many.damageDealt, 16, 'never below the floor');
 });
 
-test('Armoured cover stops every bullet until it breaks', () => {
-    const h = duel();
-    const plate = 'p' + h.defender.side + '_2';
-    let r = h.shoot(hitOn(h.defender, 'HEAD', [{ kind: 'PROP', id: plate }]));    // a tampered client claims it went through
-    same([r.hitType, r.propId, r.damageDealt === undefined], ['BLOCKED', plate, true]);
-    assert.strictEqual(h.defender.hp, 100);
-    assert.strictEqual(h.last(OP.PROP_STATE).data.hp, 90);
-    h.state.props.find(p => p.propId === plate).hp = 10;
-    h.until(() => h.state.phase === AIMING);
-    assert.strictEqual(h.shoot({ hitType: 'BLOCKED', propId: plate }).hitType, 'BLOCKED');
-    assert(h.last(OP.PROP_STATE).data.broken);
-    h.until(() => h.state.phase === AIMING);
-    assert.strictEqual(h.shoot({ hitType: 'BLOCKED', propId: 'p0_0' }).hitType, 'MISS', 'sandbags are not armour');
+test('No cover stops a bullet, and none survives the third one', () => {
+    for (const kind of Object.keys(mod.PROP_KINDS)) assert(mod.PROP_KINDS[kind].hits <= 3, kind);
+    const h = duel(), side = h.defender.side, plate = 'p' + side + '_2', wall = 'w' + side + '_tall_l';
+    const r = h.shoot(hitOn(h.defender, 'HEAD', [{ kind: 'PROP', id: plate }]));
+    same([r.hitType, r.damageDealt], ['HEAD', 60]);
+    const g = duel(), at = 'w' + g.defender.side + '_tall_l';
+    g.state.shotsLeft = 9;
+    const radii = [];
+    for (let i = 0; i < 3; i++) {
+        g.until(() => g.state.phase === AIMING);
+        g.shoot(wallShot(at, [1.2, 1]));
+        const m = g.last(OP.WALL_IMPACT).data;
+        radii.push(m.radius);
+        assert.strictEqual(m.shatter, i === 2);
+    }
+    assert(radii[0] < radii[1] && radii[1] < radii[2], 'every hole is bigger');
+    g.until(() => g.state.phase === AIMING);
+    assert.strictEqual(g.shoot(wallShot(at, [1.2, 1])).pierced.length, 0, 'the wall is gone');
+    const x = g.state.walls.find(w => w.wallId === at);
+    same([mod.resolveMove(x.side, x.x, x.z, g.state.walls, [], [])], [{ x: x.x, z: x.z }]);
 });
 
 test('One hit ends the turn: roles swap and nothing else can hurt that player', () => {

@@ -24,7 +24,8 @@ namespace SniperDuel.Gameplay
         Mesh mesh;
         MeshCollider meshCollider;
         MeshRenderer meshRenderer;
-        Material chunkMaterial;
+        CoverDamage damage;
+        public bool Gone { get; private set; }
 
         public struct ImpactResult
         {
@@ -33,9 +34,10 @@ namespace SniperDuel.Gameplay
             public int CellsRemoved;
             public List<WallChunk> Chunks;
             public List<Vector3> CrumbPositions;
+            public bool Shattered;
         }
 
-        public static DestructibleWall Create(WallSpec spec, Transform parent, Material wallMaterial, Material chunkMat)
+        public static DestructibleWall Create(WallSpec spec, Transform parent, Material wallMaterial, Shader cover)
         {
             var go = new GameObject("Wall_" + spec.WallId);
             go.layer = Layers.Wall;
@@ -43,11 +45,11 @@ namespace SniperDuel.Gameplay
             go.transform.SetParent(parent, false);
             go.transform.SetPositionAndRotation(new Vector3(spec.X, 0f, spec.Z), Quaternion.Euler(0f, spec.Yaw, 0f));
             var wall = go.AddComponent<DestructibleWall>();
-            wall.Init(spec, wallMaterial, chunkMat);
+            wall.Init(spec, wallMaterial, cover);
             return wall;
         }
 
-        void Init(WallSpec spec, Material wallMaterial, Material chunkMat)
+        void Init(WallSpec spec, Material wallMaterial, Shader cover)
         {
             Spec = spec;
             WallId = spec.WallId;
@@ -56,11 +58,13 @@ namespace SniperDuel.Gameplay
             mesh.MarkDynamic();
             GetComponent<MeshFilter>().sharedMesh = mesh;
             meshRenderer = GetComponent<MeshRenderer>();
-            meshRenderer.sharedMaterial = wallMaterial;
+            damage = new CoverDamage(wallMaterial, cover);
+            meshRenderer.sharedMaterial = damage.Material;
             meshCollider = GetComponent<MeshCollider>();
-            chunkMaterial = chunkMat != null ? chunkMat : wallMaterial;
             Rebuild();
         }
+
+        void OnDestroy() => damage?.Release();
 
         float XOffset => -Grid.WidthMeters * 0.5f;
 
@@ -81,6 +85,7 @@ namespace SniperDuel.Gameplay
         /// </summary>
         public ImpactResult ApplyImpact(WallImpactMsg impact, Vector3 viewerPosition)
         {
+            if (impact.Shatter) return Shatter(impact, viewerPosition);
             int cx = Mathf.RoundToInt(impact.LocalX * 100f);
             int cy = Mathf.RoundToInt(impact.LocalY * 100f);
             int r = Mathf.RoundToInt(impact.Radius * 100f);
@@ -105,8 +110,9 @@ namespace SniperDuel.Gameplay
             {
                 string chunkId = WallId + "_" + impact.ImpactIndex + "_" + k;
                 var chunkGrid = Grid.CreateFromCells(components[k]);
-                result.Chunks.Add(WallChunk.Create(chunkId, this, chunkGrid, chunkMaterial));
+                result.Chunks.Add(WallChunk.Create(chunkId, this, chunkGrid, damage.Material));
             }
+            damage.Hit(WorldFromLocalHit(impact.LocalX, impact.LocalY, 0f), transform.forward, 0f, impact.Radius * 2f + 0.45f);
             foreach (int c in crumbs)
             {
                 Grid.CellCenter(c, out float x, out float y);
@@ -115,6 +121,67 @@ namespace SniperDuel.Gameplay
 
             Rebuild();
             return result;
+        }
+
+        /// <summary>The last hit: everything still standing breaks into slabs that tumble away from the shooter.</summary>
+        ImpactResult Shatter(WallImpactMsg impact, Vector3 viewer)
+        {
+            Gone = true;
+            meshCollider.enabled = false;
+            meshRenderer.enabled = false;
+            float face = transform.InverseTransformPoint(viewer).z < 0f ? -1f : 1f;
+            var result = new ImpactResult
+            {
+                WorldPoint = WorldFromLocalHit(impact.LocalX, impact.LocalY, face), WorldNormal = transform.TransformDirection(new Vector3(0f, 0f, face)),
+                CellsRemoved = Grid.SolidCount, Chunks = new List<WallChunk>(), CrumbPositions = new List<Vector3>(), Shattered = true,
+            };
+            return result;
+        }
+
+        /// <summary>Slabs of what is left, for show. Call once, after the last hit.</summary>
+        public void Collapse(Vector3 push, Vector3 at)
+        {
+            var rng = new System.Random(WallId.GetHashCode());
+            int count = Mathf.Clamp(Mathf.RoundToInt(Grid.WidthMeters * Grid.HeightMeters * 3.2f), 6, 16);
+            var seeds = new Vector2[count];
+            for (int i = 0; i < count; i++) seeds[i] = new Vector2((float)rng.NextDouble() * Grid.WidthMeters, (float)rng.NextDouble() * Grid.HeightMeters);
+            var cells = new List<int>[count];
+            for (int c = 0; c < Grid.CellCount; c++)
+            {
+                if (!Grid.GetIndex(c)) continue;
+                Grid.CellCenter(c, out float x, out float y);
+                int best = 0;
+                for (int i = 1; i < count; i++) if ((seeds[i] - new Vector2(x, y)).sqrMagnitude < (seeds[best] - new Vector2(x, y)).sqrMagnitude) best = i;
+                (cells[best] ??= new List<int>()).Add(c);
+            }
+            var plain = new CoverDamage(damage.Material, damage.Material != null ? damage.Material.shader : null); // the holes stay behind
+            foreach (var list in cells)
+            {
+                if (list == null || list.Count < 2) continue;
+                MarchingSquaresMesher.Build(Grid.CreateFromCells(list), Spec.Thickness, XOffset, buffers, 1f);
+                Vector3 min = Vector3.one * 99f, max = -min;
+                foreach (var v in buffers.Vertices) { min = Vector3.Min(min, v); max = Vector3.Max(max, v); }
+                Vector3 mid = (min + max) * 0.5f;
+                for (int i = 0; i < buffers.Vertices.Count; i++) buffers.Vertices[i] -= mid;
+                var slab = new Mesh { name = "Slab" };
+                buffers.ApplyTo(slab);
+                slab.RecalculateBounds();
+                var go = new GameObject("Slab") { layer = Layers.Debris };
+                go.transform.SetParent(transform.parent, false);
+                go.transform.SetPositionAndRotation(transform.TransformPoint(mid), transform.rotation);
+                go.AddComponent<MeshFilter>().sharedMesh = slab;
+                go.AddComponent<MeshRenderer>().sharedMaterial = plain.Material;
+                go.AddComponent<OwnsMesh>();
+                go.AddComponent<BoxCollider>().size = (max - min) * 0.85f;
+                var body = go.AddComponent<Rigidbody>();
+                body.mass = Mathf.Max(2f, list.Count * 2f);
+                float near = Mathf.Clamp01(1.6f - Vector3.Distance(go.transform.position, at));
+                body.linearVelocity = push * (0.5f + near * 1.6f + (float)rng.NextDouble() * 0.5f) + Vector3.up * (0.4f + near * 2f);
+                body.angularVelocity = Random.insideUnitSphere * (1.5f + near * 4f);
+                go.AddComponent<Shrinks>().After = 2.8f + (float)rng.NextDouble() * 1.4f;
+            }
+            Destroy(plain.Material, 7f);
+            meshRenderer.enabled = false;
         }
 
         void Rebuild()

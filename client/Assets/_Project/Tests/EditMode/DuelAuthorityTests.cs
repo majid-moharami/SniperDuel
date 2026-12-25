@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using SniperDuel.Arena;
 using SniperDuel.Protocol;
 using SniperDuel.Rules;
 
@@ -260,19 +261,50 @@ namespace SniperDuel.Tests
             Assert.AreEqual(HitTypes.Body, r.HitType);
             Assert.AreEqual(23, r.DamageDealt, "40 x 0.75 x 0.75, rounded");
             Assert.AreEqual(1, outbox.Of<WallImpactMsg>(OpCodes.WallImpact).Count());
-            Assert.Less(outbox.Of<PropStateMsg>(OpCodes.PropState).Last().Hp, 120);
+            Assert.Less(outbox.Of<PropStateMsg>(OpCodes.PropState).Last().Hp, 3);
         }
 
         [Test]
-        public void ArmourStopsBulletsEvenWhenAClientClaimsOtherwise()
+        public void NoCoverStopsABulletAndNoneSurvivesTheThird()
+        {
+            foreach (var k in ArenaLayouts.PropKinds.Values) Assert.LessOrEqual(k.Hits, 3, k.Kind);
+            foreach (string kind in new[] { "plate", "sandbags" })
+            {
+                SetUp();
+                ToAiming();
+                var d = auth.GetPlayer(auth.DefenderId);
+                var shot = BodyShotAt(d, HitTypes.Head);
+                shot.Pierced = new List<PierceMsg> { new PierceMsg { Kind = HitTypes.Prop, Id = auth.Props.First(p => p.Side == d.Side && p.Kind == kind).PropId } };
+                auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(shot));
+                var r = outbox.Of<ShotResultMsg>(OpCodes.ShotResult).Last();
+                Assert.AreEqual(HitTypes.Head, r.HitType, kind);
+                Assert.AreEqual(60, r.DamageDealt, kind);
+            }
+        }
+
+        [Test]
+        public void WallsFallToTheThirdBullet()
         {
             ToAiming();
-            var d = auth.GetPlayer(auth.DefenderId);
-            var shot = BodyShotAt(d, HitTypes.Head);
-            shot.Pierced = new List<PierceMsg> { new PierceMsg { Kind = HitTypes.Prop, Id = "p" + d.Side + "_2" } };
-            auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(shot));
-            Assert.AreEqual(HitTypes.Blocked, outbox.Of<ShotResultMsg>(OpCodes.ShotResult).Last().HitType);
-            Assert.AreEqual(cfg.MaxHp, d.Hp);
+            var radii = new List<float>();
+            int side = auth.GetPlayer(auth.DefenderId).Side;
+            var wall = auth.Walls.First(w => w.Side == side);
+            var shot = new ShotFiredMsg { HitType = HitTypes.Miss, Pierced = new List<PierceMsg> { new PierceMsg { Kind = HitTypes.Wall, Id = wall.WallId, LocalHit = new[] { 1f, 1f } } } };
+            for (int i = 0; i < 3; i++)
+            {
+                Assert.AreEqual(MatchStates.AimingShootingPhase, auth.State);
+                auth.Handle(auth.ShooterId, OpCodes.ShotFired, Shot(shot));
+                var hit = outbox.Of<WallImpactMsg>(OpCodes.WallImpact).Last();
+                Assert.AreEqual(i == 2, hit.Shatter);
+                radii.Add(hit.Radius);
+                if (i < 2) Run(0.8f);
+            }
+            Assert.Less(radii[0], radii[1]);
+            Assert.Less(radii[1], radii[2]);
+            float x = wall.X, z = wall.Z;
+            MoveRules.Resolve(cfg, side, ref x, ref z, auth.Walls, new List<PropState>(), new List<BarrelState>());
+            Assert.AreEqual(wall.X, x, 0.001f, "nothing is left to walk around");
+            Assert.AreEqual(wall.Z, z, 0.001f);
         }
 
         [Test]

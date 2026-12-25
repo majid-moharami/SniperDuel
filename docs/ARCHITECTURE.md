@@ -24,7 +24,7 @@ OnlineMatchSession (Nakama socket)        OfflineMatchHost.LocalLink
 | 13 | `BOT_SHOT_REPORT` (human → server) | …and returns a `SHOT_FIRED`-shaped result. The server validates it exactly like a human shot. If no report arrives within 2 s, the shot counts as a miss. |
 | 14 | `USE_GADGET` (client → server) | Grenade (with a landing `x`), smoke or medkit. |
 | 15 | `GADGET_EVENT` (server → clients) | `used`, `exploded` or `denied`. A refusal goes only to the sender. Smoke and medkit events carry no position, so they don't give the defender away. |
-| 16 | `PROP_STATE` (server → clients) | Health of a crate, sandbag pile, barrier or air unit; `broken` once. |
+| 16 | `PROP_STATE` (server → clients) | Hits left in a piece of cover; `broken` once. |
 
 Other details:
 - `STATE_SYNC` is built **per player**: while the defender is hiding or behind smoke, the shooter's copy holds the last position they were allowed to see. Keep it that way when adding fields.
@@ -32,7 +32,7 @@ Other details:
 - `SHOT_RESULT` carries `origin`/`worldHit`/`hitType` so the opponent sees the tracer.
 - `STATE_SYNC` carries `walls` (full sync only), so the server is the source of truth for arena geometry. It also carries `chunkAuthorityId`, which names who simulates falling chunks: the shooter, or the human player when the bot is shooting.
 - `MATCH_OVER.rewards` is a map from userId to `{coins, trophies}`.
-- `SHOT_FIRED.pierced` lists everything the bullet went through. Only `BLOCKED` (armour) and barrels stop one.
+- `SHOT_FIRED.pierced` lists everything the bullet went through. Only barrels stop one.
 
 ## Profile and economy
 
@@ -45,9 +45,17 @@ Other details:
 ## Art made in code
 
 The art pack has one rifle model, one outfit per hero and no environments. The rest is built by the game, so it is original and can be committed:
-- `MeshKit` joins simple solids into one vertex-coloured mesh. `RifleFactory` builds five rifles with it. `ArenaEnvironment` and `Scenery` build the six maps, `OutfitGear` the worn pieces.
+- `MeshKit` joins simple solids into one vertex-coloured mesh. `RifleFactory` builds eleven rifles with it, from the parts in `GunKit`. `ArenaEnvironment` lays out a map; `Scenery`, `Places` and `Quarter` build what surrounds it. `OutfitGear` makes the worn pieces.
 - `OutfitPainter` repaints a hero's own texture on the GPU, using a map of body positions baked by `ArtBuilder`.
 - **Rifle size:** all rifles share the grip as origin and the same stock length (`RifleFactory.Butt`). The pack's aiming pose leaves too little room behind the grip for a full stock, so `HeroModel.FitArms` moves both hands forward while the rifle is shouldered.
+
+- **Hands:** every rifle carries its own hold points (`GunGrip`). The fingers are bent joint by joint until they touch the shape of that rifle, so new rifles need no hand-made poses.
+
+## Look
+
+- **Planar reflections** (`PlanarReflection`, `Planar.hlsl`): the scene is drawn a second time from below the floor at reduced size, without small things, and read by the floor (`Ground.shader`) and water (`Water.shader`). Puddles and polished floors mirror the duel. Only the plane nearest the camera is drawn.
+- **Surfaces:** `Kit.shader` paints code-built models: colour, metal, gloss and one of 16 detail layers per vertex. `Ground`, `Water`, `Lava`, `Sky`, `Skyline` and `Puff` (soft particles) do the rest.
+- **Quality** (`GraphicsQuality`): Settings has Auto, High and Low. Auto starts high and steps down when duels do not run smoothly: smaller mirrors first, then no mirrors and no bloom.
 
 ## Aiming
 
@@ -67,7 +75,7 @@ The art pack has one rifle model, one outfit per hero and no environments. The r
 
 ## Turn structure
 
-`ROUND_PREP` (3 s) → `HIDING_PHASE` (6 s, defender moves; *blind hiding*: the shooter receives no moves) → `AIMING_SHOOTING_PHASE` (12 s, 2 to 5 bullets by rifle, defender can still move) → `RESOLVE_SHOT` (≥0.4 s, waits up to 3 s for chunks, waits for chain explosions) → back to aiming if nobody was hurt and bullets and time remain, otherwise swap roles. A KO ends the match. From round 9 (sudden death) shots and grenades do 1.5x damage. A 30-round cap decides on HP.
+`ROUND_PREP` (3 s) → `HIDING_PHASE` (6 s, defender moves; *blind hiding*: the shooter receives no moves) → `AIMING_SHOOTING_PHASE` (15 s, 2 to 5 bullets by rifle, defender can still move) → `RESOLVE_SHOT` (≥0.4 s, waits up to 3 s for chunks, waits for chain explosions) → back to aiming if nobody was hurt and bullets and time remain, otherwise swap roles. A KO ends the match. From round 9 (sudden death) shots and grenades do 1.5x damage. A 30-round cap decides on HP.
 
 The shooter "steps out" to a firing line (`|z| = 10.4`) in front of their own cover. Defenders walk anywhere from `|z|` 11.2 to 17.5, around cover at `|z|` ≈ 11 to 15.5.
 

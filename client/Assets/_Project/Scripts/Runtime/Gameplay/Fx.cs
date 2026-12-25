@@ -126,6 +126,15 @@ namespace SniperDuel.Gameplay
             Spawn(content.muzzleFlash, at, Quaternion.LookRotation(dir), 1.2f);
         }
 
+        /// <summary>Removes every tracer in flight: slow motion shows its own bullet.</summary>
+        public void ClearTracers()
+        {
+            foreach (var s in shots) if (s.Go != null) Release(content.tracer, s.Go);
+            shots.Clear();
+            foreach (var (line, _) in fading) { line.enabled = false; lines.Push(line); }
+            fading.Clear();
+        }
+
         /// <summary>A fast glowing round plus a thin trail that lingers just long enough to read where the shot came from.</summary>
         public void Tracer(Vector3 from, Vector3 to, Color color)
         {
@@ -192,7 +201,7 @@ namespace SniperDuel.Gameplay
         public void Footstep(Vector3 at)
         {
             Spawn(content.footDust, at + Vector3.up * 0.03f, Quaternion.identity, 1.2f);
-            Sfx.Play(Random.value < 0.5f ? "footstep_1" : "footstep_2", 0.35f, at, 0.1f);
+            Sfx.Footstep(at);
         }
 
         public void Casing(Vector3 at, Vector3 right)

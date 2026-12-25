@@ -49,8 +49,7 @@ namespace SniperDuel.Gameplay
             var look = content.GetLook(arenaId);
             wallSurface = look != null ? look.wallSurface : Surface.Concrete;
             var wallMat = look != null && look.wall != null ? look.wall : content.wallMaterial != null ? content.wallMaterial : MaterialFactory.Lit(new Color(0.62f, 0.6f, 0.55f));
-            var chunkMat = look != null && look.wall != null ? look.wall : content.chunkMaterial != null ? content.chunkMaterial : wallMat;
-            foreach (var spec in wallSpecs) walls[spec.WallId] = DestructibleWall.Create(spec, transform, wallMat, chunkMat);
+            foreach (var spec in wallSpecs) walls[spec.WallId] = DestructibleWall.Create(spec, transform, wallMat, content.coverShader);
 
             foreach (var b in barrelStates) barrels[b.BarrelId] = ExplosiveBarrel.Create(b, transform, content);
             if (propStates != null) foreach (var p in propStates) props[p.PropId] = PropView.Create(p, transform, content);
@@ -97,8 +96,25 @@ namespace SniperDuel.Gameplay
         public void ApplyWallImpact(WallImpactMsg impact, bool cosmetic, Vector3 viewer)
         {
             if (!appliedImpacts.Add(impact.ImpactIndex)) return; // idempotent (sync + live event overlap)
-            if (!walls.TryGetValue(impact.WallId, out var wall)) return;
+            if (!walls.TryGetValue(impact.WallId, out var wall) || wall.Gone) return;
             var result = wall.ApplyImpact(impact, viewer);
+            if (result.Shattered)
+            {
+                // Pieces that broke off earlier go with it: a fallen wall leaves no cover behind.
+                foreach (var id in new List<string>(chunks.Keys))
+                    if (chunks[id] != null && chunks[id].WallId == impact.WallId)
+                    {
+                        if (cosmetic) Fx.Instance?.Dust(chunks[id].transform.position);
+                        Destroy(chunks[id].gameObject);
+                        chunks.Remove(id);
+                    }
+                if (cosmetic)
+                {
+                    wall.Collapse(-result.WorldNormal * 1.6f, result.WorldPoint);
+                    Sfx.Play("wall_break", 1f, result.WorldPoint);
+                    Fx.Instance?.Collapse(wall.transform.position);
+                }
+            }
 
             if (cosmetic)
             {

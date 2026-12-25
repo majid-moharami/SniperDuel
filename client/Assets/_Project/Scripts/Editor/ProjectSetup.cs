@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using SniperDuel.App;
 using SniperDuel.Content;
 using UnityEditor;
@@ -80,6 +81,20 @@ namespace SniperDuel.EditorTools
                 urp.supportsHDR = false; // mobile friendly
                 AssetDatabase.CreateAsset(urp, assetPath);
             }
+            urp.supportsHDR = true;     // bright lamps and lava glow (bloom)
+            urp.msaaSampleCount = 4;
+            urp.shadowDistance = 45f;
+            var so = new SerializedObject(urp);
+            so.FindProperty("m_SoftShadowsSupported").boolValue = true;
+            so.FindProperty("m_SoftShadowQuality").intValue = 1; // low: four samples
+            so.ApplyModifiedPropertiesWithoutUndo();
+            var data = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(rendererPath);
+            if (data != null && data.postProcessData == null)
+            {
+                data.postProcessData = AssetDatabase.LoadAssetAtPath<PostProcessData>("Packages/com.unity.render-pipelines.universal/Runtime/Data/PostProcessData.asset");
+                EditorUtility.SetDirty(data);
+            }
+            EditorUtility.SetDirty(urp);
             GraphicsSettings.defaultRenderPipeline = urp;
             int current = QualitySettings.GetQualityLevel();
             for (int i = 0; i < QualitySettings.names.Length; i++)
@@ -107,8 +122,25 @@ namespace SniperDuel.EditorTools
                 Debris = Mat("M_Debris", "Universal Render Pipeline/Lit", new Color(0.55f, 0.52f, 0.47f)),
                 Barrel = Mat("M_Barrel", "Universal Render Pipeline/Lit", new Color(0.75f, 0.12f, 0.08f)),
                 Placeholder = Mat("M_Placeholder", "Universal Render Pipeline/Lit", Color.white),
-                Fx = Mat("M_Fx", "Universal Render Pipeline/Particles/Unlit", Color.white),
+                Fx = SeeThrough(Mat("M_Fx", "Universal Render Pipeline/Particles/Unlit", Color.white)),
             };
+        }
+
+        /// <summary>Lasers, trails and rings fade by the alpha of their line colour.</summary>
+        static Material SeeThrough(Material m)
+        {
+            m.SetFloat("_Surface", 1f);
+            m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+            m.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_ZWrite", 0f);
+            m.SetFloat("_Cull", 0f);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            EditorUtility.SetDirty(m);
+            return m;
         }
 
         static Material Mat(string name, string shaderName, Color color)
@@ -129,22 +161,25 @@ namespace SniperDuel.EditorTools
         static GameContent EnsureContent(Mats mats)
         {
             var body = Asset<CharacterDefinition>($"{ContentDir}/Character_Body.asset", c => { });
-            var scout = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Scout.asset", w => { w.id = "rifle_scout"; w.displayName = "Scout"; });
-            var breaker = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Breaker.asset", w => { w.id = "rifle_breaker"; w.displayName = "Breaker"; });
-            var hawk = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Hawk.asset", w => { w.id = "rifle_hawk"; w.displayName = "Hawk"; });
-            var viper = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Viper.asset", w => { w.id = "rifle_viper"; w.displayName = "Viper"; });
-            var longbow = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Longbow.asset", w => { w.id = "rifle_longbow"; w.displayName = "Longbow"; });
-            var arc = Asset<WeaponDefinition>($"{ContentDir}/Weapon_Arc.asset", w => { w.id = "rifle_arc"; w.displayName = "Arc"; });
-            Describe(viper, "Compact carbine. Five quick shots to search with.", "shot_viper", new Color(0.7f, 1f, 0.4f));
-            Describe(longbow, "Old walnut hunting rifle. Two shots, both hurt.", "shot_longbow", new Color(1f, 0.8f, 0.5f));
-            Describe(arc, "Rail gun. Goes through cover without losing power.", "shot_arc", new Color(0.45f, 0.8f, 1f));
-            Describe(scout, "Balanced and dependable. A clean head shot takes 80.", "shot_scout", new Color(1f, 0.85f, 0.4f));
-            Describe(breaker, "Heavy rounds tear big holes in cover.", "shot_breaker", new Color(1f, 0.5f, 0.2f));
-            Describe(hawk, "Long scope, small holes, brutal head shots.", "shot_hawk", new Color(0.5f, 0.9f, 1f));
+            var weapons = new[]
+            {
+                Weapon("scout", "Balanced and dependable. A clean head shot takes 80.", new Color(1f, 0.85f, 0.4f)),
+                Weapon("ranger", "Marksman rifle. Four steady shots and an easy scope.", new Color(1f, 0.9f, 0.55f)),
+                Weapon("viper", "Compact carbine. Five quick shots to search with.", new Color(0.7f, 1f, 0.4f)),
+                Weapon("breaker", "Heavy rounds. Brings any wall down in two hits.", new Color(1f, 0.5f, 0.2f)),
+                Weapon("ghost", "The whole barrel is a silencer. Small holes, sharp head shots.", new Color(0.75f, 0.8f, 0.95f)),
+                Weapon("hawk", "Long scope, small holes, brutal head shots.", new Color(0.5f, 0.9f, 1f)),
+                Weapon("falcon", "Straight-pull bolt and a drum. Five fast shots at long range.", new Color(1f, 0.8f, 0.35f)),
+                Weapon("longbow", "Old walnut hunting rifle. Two shots, both hurt.", new Color(1f, 0.8f, 0.5f)),
+                Weapon("titan", "A cannon with a stock. Huge holes, two shots, no mercy.", new Color(1f, 0.55f, 0.15f)),
+                Weapon("arc", "Rail gun. Goes through cover without losing power.", new Color(0.45f, 0.8f, 1f)),
+                Weapon("glacier", "Frozen steel. Goes deep through cover, deadly to the head.", new Color(0.65f, 0.95f, 1f)),
+                Weapon("dragon", "The legend. Five burning rounds that chew through cover.", new Color(1f, 0.4f, 0.12f)),
+            };
 
             var content = Asset<GameContent>($"{ResourcesDir}/GameContent.asset", g => { });
             content.body = body;
-            foreach (var w in new[] { scout, viper, breaker, hawk, longbow, arc }) if (!content.weapons.Contains(w)) content.weapons.Add(w);
+            content.weapons = weapons.ToList(); // cheapest first
             if (content.groundMaterial == null) content.groundMaterial = mats.Ground;
             if (content.wallMaterial == null) content.wallMaterial = mats.Wall;
             if (content.chunkMaterial == null) content.chunkMaterial = mats.Chunk;
@@ -156,12 +191,17 @@ namespace SniperDuel.EditorTools
             return content;
         }
 
-        static void Describe(WeaponDefinition w, string text, string sound, Color tracer)
+        static WeaponDefinition Weapon(string name, string text, Color tracer)
         {
+            string title = char.ToUpperInvariant(name[0]) + name.Substring(1);
+            var w = Asset<WeaponDefinition>($"{ContentDir}/Weapon_{title}.asset", a => { });
+            w.id = "rifle_" + name;
+            w.displayName = title;
             w.description = text;
-            w.fireSound = sound;
+            w.fireSound = "shot_" + name;
             w.tracerColor = tracer;
             EditorUtility.SetDirty(w);
+            return w;
         }
 
         static void EnsureNakamaSettings() => Asset<NakamaSettings>($"{ResourcesDir}/NakamaSettings.asset", s => { });
@@ -214,6 +254,7 @@ namespace SniperDuel.EditorTools
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.iOS, "com.moharami.sniperduel");
             PlayerSettings.bundleVersion = "0.2.0";
             PlayerSettings.colorSpace = ColorSpace.Linear;
+            Icons();
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
@@ -254,6 +295,23 @@ namespace SniperDuel.EditorTools
         }
 
         /// <summary>Windows dev player, used for visual QA with -sdAutoplay (see DevAutoplay).</summary>
+        /// <summary>App icon from tools/media/gen_icon.js: one picture for stores and desktops, two layers for Android's adaptive icon.</summary>
+        static void Icons()
+        {
+            const string dir = "Assets/_Project/Icon/";
+            var whole = AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "icon.png");
+            var front = AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "icon_front.png");
+            var back = AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "icon_back.png");
+            if (whole == null || front == null || back == null) return;
+            PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { whole }, IconKind.Any);
+            foreach (var kind in PlayerSettings.GetSupportedIconKinds(NamedBuildTarget.Android))
+            {
+                var icons = PlayerSettings.GetPlatformIcons(NamedBuildTarget.Android, kind);
+                foreach (var i in icons) if (i.maxLayerCount > 1) i.SetTextures(back, front); else i.SetTexture(whole);
+                PlayerSettings.SetPlatformIcons(NamedBuildTarget.Android, kind, icons);
+            }
+        }
+
         [MenuItem("Sniper Duel/Build Windows Player (Development)", priority = 21)]
         public static void BuildWindowsDev()
         {

@@ -6,11 +6,11 @@ This file is the contract between `server/src` (online authority) and `client/As
 
 ## Pillars
 1. **Cover is temporary.** Walls get holes, props break, barrels explode. Every turn there is less to hide behind.
-2. **Both roles have decisions.** The defender moves, changes stance, smokes or heals. The shooter reads sounds and holes, and picks what to shoot through.
+2. **Both roles have decisions.** The defender moves, changes stance, smokes or heals. The shooter reads movement and holes, and picks what to shoot through.
 3. **Fair.** Heroes, outfits, rifle skins and profile items are cosmetic only. Same health, same hitboxes. Gadgets are the same for everyone.
 
 ## Match rules
-100 HP. Prep 3 s, hide 6 s, aim 12 s, blind hiding, 30-round cap (higher HP wins).
+100 HP. Prep 3 s, hide 6 s, aim 15 s, blind hiding, 30-round cap (higher HP wins).
 
 | Rule | Value |
 |---|---|
@@ -25,30 +25,36 @@ This file is the contract between `server/src` (online authority) and `client/As
 ### Moving and stances
 The defender walks freely in a zone on their own side: `|x| <= 5`, `|z|` from 11.2 to 17.5, around cover but not through it (`MoveRules.cs` = `resolveMove` in `arena.ts`). Radius 0.32 m.
 
-| Stance | Speed | Heard |
-|---|---|---|
-| Standing | 3.8 m/s | clearly while running |
-| Crouching | 2.1 m/s | roughly, less often |
-| Prone | 1.1 m/s | not at all |
+| Stance | Speed |
+|---|---|
+| Standing | 3.8 m/s |
+| Crouching | 2.1 m/s |
+| Prone | 1.1 m/s |
 
-**Noise** (`NoiseRules.cs`): the shooter gets one rough ping when the turn opens, then more when the defender moves loudly. A person sees rings on the screen and a bot hears the same pings, so neither knows more.
+Nothing marks where the defender is. The shooter has to see them, or guess from the cover.
 
 ### Bullets and cover
 - A bullet flies along the laser: both come from the same ray, from the same muzzle (`ShotCaster`).
-- It goes through walls, fallen wall pieces, crates, sandbags, barriers and air units, damages each of them, and can hit whoever is behind.
+- It goes through **every** kind of cover, damages each layer, and can hit whoever is behind.
 - Each layer leaves it `pierceKeep` of its damage, never less than 40% in total.
-- **Armoured cover** (`plate`, `bunker`) stops every bullet. There is one on each side. Enough hits or a barrel destroy it.
+- **Three hits at most.** A wall falls after `WALL_HITS` = 3 bullets, a prop after 2 or 3. Each hit shows: cracks, holes, missing pieces, darker and looser parts (`CoverDamage`, `DestructibleWall`). Heavy rifles (`Breach` 2) count double. A barrel takes down whatever stands within 2.6 m.
 - A barrel stops the bullet and explodes. When one goes up out of view, the player gets a banner, a direction arc, a sound and vibration.
 
 ### Rifles
 | id | damage | head | hole (m) | bullets | keeps per layer | cycle | scope fov | coins |
 |---|---|---|---|---|---|---|---|---|
 | `rifle_scout` | 40 | 2.0x | 0.25 | 3 | 75% | 0.6 s | 14 | 0 |
+| `rifle_ranger` | 34 | 2.0x | 0.22 | 4 | 70% | 0.5 s | 17 | 400 |
 | `rifle_viper` | 28 | 1.8x | 0.18 | 5 | 65% | 0.4 s | 20 | 700 |
 | `rifle_breaker` | 55 | 1.6x | 0.42 | 2 | 90% | 1.1 s | 18 | 1200 |
+| `rifle_ghost` | 33 | 2.2x | 0.17 | 4 | 75% | 0.55 s | 13 | 1500 |
 | `rifle_hawk` | 36 | 2.6x | 0.16 | 3 | 65% | 0.8 s | 9 | 1800 |
+| `rifle_falcon` | 31 | 2.0x | 0.2 | 5 | 70% | 0.42 s | 15 | 2200 |
 | `rifle_longbow` | 48 | 2.0x | 0.28 | 2 | 75% | 0.9 s | 12 | 2600 |
+| `rifle_titan` | 62 | 1.5x | 0.5 | 2 | 85% | 1.3 s | 19 | 3200 |
 | `rifle_arc` | 45 | 1.5x | 0.12 | 2 | 100% | 1.2 s | 13 | 4000 |
+| `rifle_glacier` | 40 | 2.3x | 0.24 | 3 | 85% | 0.7 s | 10 | 5200 |
+| `rifle_dragon` | 36 | 2.0x | 0.3 | 5 | 80% | 0.5 s | 14 | 6500 |
 
 Five upgrade levels, each +8% damage and +5% hole size.
 
@@ -60,32 +66,45 @@ Five upgrade levels, each +8% damage and +5% hole size.
 A denied use costs nothing and is answered only to the sender.
 
 ### Breakable props
-Props are cover with health. A shot deals the weapon's damage to every prop it passes. A barrel explosion deals `round(110 * (1 - d / blastRadius))` to each prop whose centre is within the radius (`d` = horizontal distance to prop centre, minimum 0). At 0 HP it breaks and no longer blocks anything.
+Props are cover that counts bullets: `hp` is the number of hits left. Every shot that passes through takes the rifle's `breach` (1 or 2). A barrel explosion breaks every prop whose centre is within the blast radius. At 0 it falls apart and no longer blocks anything.
 
-| kind | hp | width | height | depth |
+| kind | hits | width | height | depth |
 |---|---|---|---|---|
-| `crate` | 60 | 1.0 | 1.0 | 1.0 |
-| `sandbags` | 120 | 1.8 | 1.0 | 0.7 |
-| `barrier` | 100 | 1.8 | 1.0 | 0.6 |
-| `airunit` | 80 | 1.4 | 1.2 | 1.0 |
-| `plate` (armoured) | 130 | 1.3 | 1.35 | 0.3 |
-| `bunker` (armoured) | 160 | 1.6 | 1.25 | 0.7 |
+| `crate` | 2 | 1 | 1 | 1 |
+| `sandbags` | 3 | 1.8 | 1 | 0.7 |
+| `barrier` | 3 | 1.8 | 1 | 0.6 |
+| `airunit` | 2 | 1.4 | 1.2 | 1 |
+| `plate` | 3 | 1.3 | 1.35 | 0.3 |
+| `bunker` | 3 | 1.6 | 1.25 | 0.7 |
+| `hay` | 2 | 1.5 | 1.1 | 1.1 |
+| `logs` | 3 | 1.9 | 1.05 | 0.8 |
+| `tires` | 2 | 1.2 | 1.15 | 1.1 |
+| `stone` | 3 | 1.5 | 1.2 | 0.7 |
+| `cart` | 3 | 1.7 | 1.3 | 0.9 |
+| `booth` | 2 | 1.5 | 1.35 | 0.9 |
+| `pod` | 3 | 1.5 | 1.3 | 1 |
 
 (Sizes are used by the bot for cover height and by offline checks; the client collides with the real model bounds.)
 
 ### Maps
 Maps open for good at a number of trophies. `bestTrophies` counts, so losing never closes one. The next duel after opening a map is played there. A player may choose an open map or leave it random.
 
-| id | name | trophies |
-|---|---|---|
-| `rooftop` | Rooftops | 0 |
-| `harbor` | Harbor | 30 |
-| `desert` | Red Canyon | 100 |
-| `snow` | Frost Station | 220 |
-| `jungle` | Lost Temple | 400 |
-| `neon` | Neon District | 650 |
+| id | name | what it is | trophies |
+|---|---|---|---|
+| `rooftop` | Rooftops | High above the city at noon | 0 |
+| `harbor` | Harbor | Container piers across the water | 15 |
+| `farm` | Golden Fields | Two barns, a windmill and the harvest | 45 |
+| `desert` | Red Canyon | Two outposts over a dry gorge | 80 |
+| `castle` | Moon Castle | Torch-lit ramparts above a moat | 120 |
+| `snow` | Frost Station | A radar base in the snow | 165 |
+| `train` | Iron Station | Freight yard between two trains | 215 |
+| `jungle` | Lost Temple | Mossy ruins above a river | 270 |
+| `forge` | Ember Forge | A foundry over rivers of lava | 330 |
+| `neon` | Neon District | Rooftops at night, signs glowing | 400 |
+| `fair` | Midnight Fair | The old funfair, lights still on | 480 |
+| `luna` | Luna Base | Moon domes, the Earth overhead | 580 |
 
-The layouts (walls, props, barrels) are the tables in `ArenaLayouts.cs` and `arena.ts`; a test compares them. Values there are for side 0; side 1 mirrors `(x, z) -> (-x, -z)`. Every map has two walls, two breakable props, one armoured piece further back and two barrels a side.
+The layouts (walls, props, barrels) are the tables in `ArenaLayouts.cs` and `arena.ts`; a test compares them. Values there are for side 0; side 1 mirrors `(x, z) -> (-x, -z)`. Every map has two walls, three breakable props and two barrels a side.
 
 ## Protocol additions
 | Op | Name | Direction | Payload |
@@ -94,7 +113,7 @@ The layouts (walls, props, barrels) are the tables in `ArenaLayouts.cs` and `are
 | 15 | `GADGET_EVENT` | server to client | `{ userId, gadget, stage: 'USED'|'DETONATED'|'DENIED', x, z, seconds, playerDamages: PlayerDamage[], hp, reason? }` (`seconds` = fuse or smoke time; `hp` = user's HP after a medkit) |
 | 16 | `PROP_STATE` | server to client | `{ propId, hp, broken }` |
 
-- `SHOT_FIRED.hitType` is where the bullet ended: `BODY`, `HEAD`, `BARREL`, `BLOCKED` (armour) or `MISS`. `pierced` lists the walls, pieces and props it went through, in order. `SHOT_RESULT.turnOver` says the hit ended the turn.
+- `SHOT_FIRED.hitType` is where the bullet ended: `BODY`, `HEAD`, `BARREL` or `MISS`. `pierced` lists the walls, pieces and props it went through, in order. `SHOT_RESULT.turnOver` says the hit ended the turn.
 - `PLAYER_MOVE` carries `x`, `z` and `stance` (`STANDING`, `CROUCHING`, `PRONE`).
 - `PlayerState` carries `outfitId` and `frameId`.
 - `PlayerState` gains `frags`, `smokes`, `medkits` (charges left).
@@ -166,11 +185,17 @@ Claims must not pay twice when two requests race: write the claimed flag with th
 ## Screens
 Lobby (3D hero on the chosen map, player card, play) → Heroes and outfits, Armory (rifles and paint), Missions, Trophies (what each step opens), Maps, Profile, Settings → Matchmaking → Versus card → Match HUD → Results. Look and controls: [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
 
+## The headshot moment
+Your own head shots are shown: time slows, the camera flies with the bullet, sees it land and returns (`HeadshotCinema`, 1.6 s of real time). The rules never wait for it: only the picture is slowed and later results are held back until it ends.
+
+## Sound
+Everything is generated by `tools/media`. Each rifle has its own shot (calibre, crack, action, echo). A loud event always wins a voice over a small one (`Sfx`). Each map has its own ambience; menus and duels have their own music, which ducks under shots and explosions. Heroes cry out when hit.
+
 ## Bots (client)
 
 Early releases will have few players, so PLAY starts a duel against a bot after a short search. It pays the bot-match rewards (win 60 coins, +15 trophies; loss 15 coins, -10 trophies). Leaving counts as a loss. PRACTICE pays 40 or 10 coins and stakes no trophies.
 
-- **Fair:** a bot aims at where it last saw the player. Otherwise it only hears the same noise pings as a player and shoots through the cover around them. It needs 0.28 to 0.9 s to react. Its rifle is never upgraded further than the player's.
+- **Fair:** a bot aims at where it last saw the player. Out of sight, it guesses from there and shoots through the cover around it. It needs 0.28 to 0.9 s to react. Its rifle is never upgraded further than the player's.
 - **Adaptive:** skill runs from 0 to 1, starts at 0.1, rises 0.08 per win and falls 0.07 per loss (saved on the device). It sets aim error, reaction, thinking time, use of cover, barrels and gadgets. See `BotProfile`.
 - **Styles:** steady; rusher (shoots and throws early, shows itself more); ghost (keeps moving, smokes early).
 - **Pace:** bots against bots take about 12 rounds and 2.5 minutes, and hit with about one bullet in seven (`BotDuelTests.MeasureBalance`).

@@ -25,8 +25,12 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
+    - _Aurora: 0
+    - _Body: 0
     - _Cover: 0.45
+    - _Stars: 0
     m_Colors:
+    - _BodyDir: {r: 0, g: 0.5, b: 1, a: 0.1}
     - _Bottom: {r: 0.2901961, g: 0.22745098, b: 0.47058824, a: 1}
     - _Cloud: {r: 0.5568628, g: 0.41960785, b: 0.7529412, a: 1}
     - _CloudShade: {r: 0.17254902, g: 0.16470589, b: 0.36862746, a: 1}

@@ -18,18 +18,21 @@ namespace SniperDuel.UI
 
         protected override void Build()
         {
-            var card = Reveal.On(UIFactory.Card("Daily", Root, UIFactory.Surface)).Top(20f, 740f, UIFactory.Edge, UIFactory.Edge);
+            // Tall phones get taller rows instead of an empty bottom.
+            float tall = Mathf.Clamp01((Mathf.Max(1920f, 1080f * Screen.height / Mathf.Max(1, Screen.width)) - MenuShell.HeaderHeight - MenuShell.NavHeight - 1540f) / 330f);
+            float day = 212f + 44f * tall, line = 142f + 40f * tall;
+            var card = Reveal.On(UIFactory.Card("Daily", Root, UIFactory.Surface)).Top(20f, 316f + day * 2f, UIFactory.Edge, UIFactory.Edge);
             Head(card.transform, "color_gift", "DAILY REWARD", "Come back every day. Day 7 pays the most.");
             for (int i = 0; i < 7; i++)
             {
                 var r = Economy.Daily[i];
                 int row = i / 4, col = i % 4;
                 float x0 = 0.025f + col * 0.2375f, x1 = x0 + (i == 6 ? 2f : 1f) * 0.2375f;
-                days[i] = UIFactory.Card("Day" + (i + 1), card.transform, UIFactory.Deep).Top(140f + row * 226f, 212f, 6f, 6f, x0, x1);
+                days[i] = UIFactory.Card("Day" + (i + 1), card.transform, UIFactory.Deep).Top(140f + row * (day + 14f), day, 6f, 6f, x0, x1);
                 UIFactory.Text("Day", days[i].transform, "DAY " + (i + 1), 28).Fit().Top(12f, 40f, 10f, 10f);
                 bool both = r.Coins > 0 && r.Gems > 0;
-                if (r.Coins > 0) Prize(days[i].transform, false, r.Coins, 0f, both ? 0.5f : 1f);
-                if (r.Gems > 0) Prize(days[i].transform, true, r.Gems, both ? 0.5f : 0f, 1f);
+                if (r.Coins > 0) Prize(days[i].transform, (day - 212f) * 0.5f, false, r.Coins, 0f, both ? 0.5f : 1f);
+                if (r.Gems > 0) Prize(days[i].transform, (day - 212f) * 0.5f, true, r.Gems, both ? 0.5f : 0f, 1f);
                 var tick = UIFactory.Image("Tick", days[i].transform, UIFactory.Friendly).Box(1f, 1f, -26f, -26f, 62f, 62f);
                 tick.sprite = UIFactory.Sprite("btn_round");
                 UIFactory.Icon("icon_check", tick.transform, Color.white).At(0.16f, 0.2f, 0.84f, 0.88f);
@@ -37,20 +40,20 @@ namespace SniperDuel.UI
             }
             claim = UIFactory.Button("Claim", card.transform, "CLAIM", UIFactory.Accent, () => Run(Meta.ClaimDaily(), "Daily reward collected", "ui_reward"), 48).Bottom(24f, 114f, 170f, 170f);
 
-            var missions = Reveal.On(UIFactory.Card("Missions", Root, UIFactory.Surface), 0.06f).Top(780f, 620f, UIFactory.Edge, UIFactory.Edge);
+            var missions = Reveal.On(UIFactory.Card("Missions", Root, UIFactory.Surface), 0.06f).Top(360f + day * 2f, 170f + line * 3f + 24f, UIFactory.Edge, UIFactory.Edge);
             Head(missions.transform, "color_star", "TODAY'S MISSIONS", "Three new ones every day.");
             for (int i = 0; i < 3; i++)
             {
                 int n = i;
-                var back = UIFactory.Card("Mission", missions.transform, UIFactory.Deep).Top(140f + i * 152f, 142f, 26f, 26f);
+                var back = UIFactory.Card("Mission", missions.transform, UIFactory.Deep).Top(140f + i * (line + 12f), line, 26f, 26f);
                 rows[i] = new Row
                 {
-                    Title = UIFactory.Text("Title", back.transform, "", 36, TextAnchor.MiddleLeft).Fit().Top(16f, 52f, 28f, 10f, 0f, 0.68f),
+                    Title = UIFactory.Text("Title", back.transform, "", 36, TextAnchor.MiddleLeft).Fit().Top(line * 0.5f - 55f, 52f, 28f, 10f, 0f, 0.68f),
                     Fill = UIFactory.Meter("Progress", back.transform, UIFactory.Sky),
                     Claim = UIFactory.Button("Claim", back.transform, "", UIFactory.Accent, () => Claim(n), 38).Inset(0f, 20f, 18f, 16f),
                 };
                 ((RectTransform)rows[i].Claim.transform).anchorMin = new Vector2(0.7f, 0f);
-                UIFactory.Track(rows[i].Fill).Top(80f, 34f, 28f, 14f, 0f, 0.68f);
+                UIFactory.Track(rows[i].Fill).Top(line * 0.5f + 7f, 36f, 28f, 14f, 0f, 0.68f);
                 rows[i].Count = UIFactory.Text("Count", UIFactory.Track(rows[i].Fill), "", 25);
             }
         }
@@ -62,10 +65,10 @@ namespace SniperDuel.UI
             UIFactory.Note("Note", card, note, 28).Fit().Top(80f, 40f, 144f, 20f);
         }
 
-        static void Prize(Transform parent, bool gems, int value, float x0, float x1)
+        static void Prize(Transform parent, float down, bool gems, int value, float x0, float x1)
         {
-            UIFactory.Icon(UIFactory.Money(gems), parent, Color.white).Top(56f, 86f, 0f, 0f, x0, x1);
-            UIFactory.Text("Value", parent, value.ToString(), 36).Fit().Top(144f, 48f, 6f, 6f, x0, x1);
+            UIFactory.Icon(UIFactory.Money(gems), parent, Color.white).Top(56f + down * 0.7f, 86f + down * 0.6f, 0f, 0f, x0, x1);
+            UIFactory.Text("Value", parent, value.ToString(), 36).Fit().Top(144f + down * 1.4f, 48f, 6f, 6f, x0, x1);
         }
 
         void Claim(int i) => Run(Meta.ClaimMission(Profile.Missions[i].Id), "Mission reward collected", "ui_reward");

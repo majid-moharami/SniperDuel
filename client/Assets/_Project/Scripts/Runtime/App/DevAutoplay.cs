@@ -13,6 +13,9 @@ namespace SniperDuel.App
     /// </summary>
     public sealed class DevAutoplay : MonoBehaviour
     {
+        /// <summary>"-sdHead": the autopilot goes for head shots, to look at the slow-motion moment.</summary>
+        public static bool Heads { get; private set; }
+
         float duration;
         float every = 1.5f;
         bool menusOnly;
@@ -36,6 +39,8 @@ namespace SniperDuel.App
                 if (args[i] == "-sdShotEvery") float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out interval);
             }
             if (seconds <= 0f) return;
+            Application.runInBackground = true; // several test runs side by side
+            Heads = Array.IndexOf(args, "-sdHead") >= 0;
             var go = new GameObject("DevAutoplay");
             DontDestroyOnLoad(go);
             var auto = go.AddComponent<DevAutoplay>();
@@ -69,7 +74,8 @@ namespace SniperDuel.App
             }
             if (menusOnly) { Application.Quit(); yield break; }
             app.Menu.Open(UI.MenuShell.Page.Lobby);
-            if (map != null) app.StartBotTest(Bot.BotProfile.For(1f, Bot.BotStyle.Steady), Bot.BotProfile.For(0f, Bot.BotStyle.Rusher), app.Meta.Profile.WeaponId, 7, map);
+            if (Heads && map != null) { app.Meta.FreshMap = map; map = null; app.StartPractice(); }
+            else if (map != null) app.StartBotTest(Bot.BotProfile.For(1f, Bot.BotStyle.Steady), Bot.BotProfile.For(0f, Bot.BotStyle.Rusher), app.Meta.Profile.WeaponId, 7, map);
             else app.StartPractice();
             yield return null;
             if (map == null && app.CurrentMatch != null) app.CurrentMatch.Autopilot = true;
@@ -80,6 +86,7 @@ namespace SniperDuel.App
             {
                 var m = app.CurrentMatch;
                 if (map == null && m != null && !m.Autopilot) m.Autopilot = true;
+                if (Gameplay.HeadshotCinema.Playing) { yield return Capture("headshot"); yield return new WaitForSecondsRealtime(0.08f); continue; }
                 if (Time.realtimeSinceStartup >= next)
                 {
                     next += every;

@@ -16,8 +16,8 @@ namespace SniperDuel.Gameplay
     }
 
     /// <summary>
-    /// The one place that decides what a bullet does. Bullets fly through walls, debris and ordinary props and end in
-    /// a player, a barrel, armoured cover or the ground. The laser uses the same trace, so what it shows is what a
+    /// The one place that decides what a bullet does. Bullets fly through every kind of cover and end in a
+    /// player, a barrel or the ground. The laser uses the same trace, so what it shows is what a
     /// shot does. The result goes to the authority, which checks it and applies the damage.
     /// </summary>
     public static class ShotCaster
@@ -73,7 +73,7 @@ namespace SniperDuel.Gameplay
                     if (hit.collider.GetComponent<WallChunk>() != null) { Pierce(msg, HitTypes.Cover, null, hit.point, null); continue; }
                 }
                 var prop = zone == null ? hit.collider.GetComponent<PropView>() : null;
-                if (prop != null && !prop.Heavy) { Pierce(msg, HitTypes.Prop, prop.PropId, hit.point, null); continue; }
+                if (prop != null) { Pierce(msg, HitTypes.Prop, prop.PropId, hit.point, null); continue; }
 
                 // Everything else stops the bullet.
                 shot.Point = hit.point;
@@ -86,12 +86,6 @@ namespace SniperDuel.Gameplay
                     bool head = zone.IsHead || HeadBehind(i, n, hit, zone);
                     shot.Surface = Surface.Body;
                     if (msg != null) { msg.HitType = head ? HitTypes.Head : HitTypes.Body; msg.TargetId = zone.OwnerId; }
-                    return shot;
-                }
-                if (prop != null)
-                {
-                    shot.Surface = prop.Surface;
-                    if (msg != null) { msg.HitType = HitTypes.Blocked; msg.PropId = prop.PropId; }
                     return shot;
                 }
                 var barrel = hit.collider.GetComponent<ExplosiveBarrel>();

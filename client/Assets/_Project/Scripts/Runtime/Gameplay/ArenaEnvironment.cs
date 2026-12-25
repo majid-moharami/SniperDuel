@@ -34,6 +34,7 @@ namespace SniperDuel.Gameplay
             env.owned.Add(env.far);
             if (env.look != null)
             {
+                if (env.look.mirror) PlanarReflection.Add(env.transform, "Ground", 0f, 0.5f, false);
                 Color haze = env.look.haze;
                 env.far.SetColor("_Haze", new Color(haze.r, haze.g, haze.b, 0.92f));
             }
@@ -43,12 +44,19 @@ namespace SniperDuel.Gameplay
                 case "desert": env.Desert(); break;
                 case "snow": env.Snow(); break;
                 case "jungle": env.Jungle(); break;
+                case "farm": env.Farm(); break;
+                case "castle": env.Castle(); break;
+                case "train": env.Train(); break;
+                case "forge": env.Forge(); break;
+                case "fair": env.Fair(); break;
+                case "luna": env.Luna(); break;
                 default:
-                    for (int side = 0; side < 2; side++) env.BuildRoof(side, arenaId == "neon");
+                    for (int side = 0; side < 2; side++) { env.BuildRoof(side, arenaId == "neon"); env.Quarter(side, arenaId == "neon"); }
                     env.BuildSkyline(arenaId == "neon" ? 0.42f : 0.05f);
                     if (arenaId == "neon") env.Drift(new Color(0.6f, 0.75f, 1f, 0.35f), 0.02f, 260f, new Vector3(0.6f, -9f, 0.3f), 1.6f, 5f);
                     break;
             }
+            env.Probe();
             return env;
         }
 
@@ -64,6 +72,7 @@ namespace SniperDuel.Gameplay
                 sky.SetVector("_SunDir", Quaternion.Euler(look.sunAngles) * Vector3.back);
                 RenderSettings.skybox = sky;
             }
+            GraphicsQuality.Grade(look.exposure, look.contrast, look.saturation, look.glow);
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = look.ambientSky;
             RenderSettings.ambientEquatorColor = look.ambientEquator;
@@ -78,6 +87,25 @@ namespace SniperDuel.Gameplay
             }
         }
 
+        /// <summary>One picture of the surroundings for everything shiny: gun metal, glass, water without a mirror image.</summary>
+        void Probe()
+        {
+            var probe = new GameObject("Probe").AddComponent<ReflectionProbe>();
+            probe.transform.SetParent(transform, false);
+            probe.transform.position = new Vector3(0f, 2.2f, 0f);
+            probe.size = Vector3.one * 600f;
+            probe.resolution = 128;
+            probe.hdr = true;
+            probe.nearClipPlane = 0.3f;
+            probe.farClipPlane = 220f;
+            probe.shadowDistance = 0f;
+            probe.cullingMask = ~((1 << 1) | (1 << 5));
+            probe.mode = ReflectionProbeMode.Realtime;
+            probe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
+            probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
+            probe.RenderProbe();
+        }
+
         void BuildRoof(int side, bool night)
         {
             var root = new GameObject("Roof_" + side).transform;
@@ -90,7 +118,7 @@ namespace SniperDuel.Gameplay
 
             BuildFacade(root, night);
 
-            if (night) Box(root, "RoofTop", new Vector3(0f, -0.03f, mid), new Vector3(HalfWidth * 2f, 0.06f, len), look != null ? look.ground : null, new Color(0.4f, 0.42f, 0.55f));
+            if (night || look?.ground != null) Box(root, "RoofTop", new Vector3(0f, -0.03f, mid), new Vector3(HalfWidth * 2f, 0.06f, len), look != null ? look.ground : null, new Color(0.4f, 0.42f, 0.55f));
             else if (content.roofTile != null)
             {
                 for (float x = -HalfWidth + 1f; x < HalfWidth; x += 2f)
@@ -98,6 +126,12 @@ namespace SniperDuel.Gameplay
                         Place(content.roofTile, root, new Vector3(x, 0f, z), 90f * Mathf.Abs(Mathf.RoundToInt(x * 3f + z * 5f) % 4), Vector3.one);
             }
             else Box(root, "RoofTop", new Vector3(0f, -0.03f, mid), new Vector3(HalfWidth * 2f, 0.06f, len), content.groundMaterial, new Color(0.6f, 0.6f, 0.58f));
+
+            if (!night && look?.ground == null && content.puddleMaterial != null)
+            {
+                var wet = Box(root, "Puddles", new Vector3(0f, 0.004f, mid), new Vector3(HalfWidth * 2f, 0.02f, len), content.puddleMaterial, Color.gray);
+                wet.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            }
 
             // Low kerb towards the street so it never hides a target, full parapet everywhere else.
             for (float x = -HalfWidth + 1f; x < HalfWidth; x += 2f)
@@ -133,44 +167,18 @@ namespace SniperDuel.Gameplay
             }
         }
 
-        /// <summary>Windows, ledges and a cornice on the street side; it fills much of the shooter's view.</summary>
+        /// <summary>The street side; it fills much of the shooter's view.</summary>
         void BuildFacade(Transform root, bool night)
         {
-            var frame = new MeshBuilder();
-            var glass = new MeshBuilder();
-            var rng = new System.Random(11);
-            frame.AddBox(new Vector3(0f, -0.42f, Front - 0.1f), new Vector3(HalfWidth * 2f + 0.3f, 0.3f, 0.35f), Color.white);
-            for (int floor = 0; floor < 6; floor++)
-            {
-                float y = -2.5f - floor * 3.4f;
-                frame.AddBox(new Vector3(0f, y - 1.55f, Front - 0.04f), new Vector3(HalfWidth * 2f + 0.1f, 0.16f, 0.16f), Color.white);
-                for (int i = 0; i < 6; i++)
-                {
-                    float x = (i - 2.5f) * 2.6f;
-                    frame.AddBox(new Vector3(x, y, Front - 0.02f), new Vector3(1.5f, 1.9f, 0.1f), Color.white);
-                    frame.AddBox(new Vector3(x, y - 1.0f, Front - 0.1f), new Vector3(1.75f, 0.12f, 0.3f), Color.white);
-                    float blind = rng.NextDouble() < 0.4 ? 0.55f : 0f;
-                    glass.AddBox(new Vector3(x - 0.34f, y - blind * 0.5f, Front - 0.06f), new Vector3(0.6f, 1.66f - blind, 0.06f), Color.white);
-                    glass.AddBox(new Vector3(x + 0.34f, y - blind * 0.5f, Front - 0.06f), new Vector3(0.6f, 1.66f - blind, 0.06f), Color.white);
-                }
-            }
-            Decor(root, "Facade", frame, new Color(0.82f, 0.79f, 0.74f), 0.1f);
-            Decor(root, "Windows", glass, night ? new Color(1f, 0.78f, 0.42f) : new Color(0.13f, 0.22f, 0.32f), 0.85f);
-        }
-
-        void Decor(Transform root, string name, MeshBuilder b, Color color, float smoothness)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(root, false);
-            var mesh = b.ToMesh(name);
-            var mat = MaterialFactory.Lit(color, content.placeholderMaterial);
-            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
-            owned.Add(mesh);
-            owned.Add(mat);
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var r = go.AddComponent<MeshRenderer>();
-            r.sharedMaterial = mat;
-            r.shadowCastingMode = ShadowCastingMode.Off;
+            var k = new MeshKit();
+            var wall = new Paint(night ? "5A5674" : "B06A4C", 0f, 0.2f).With(Detail.Blocks, 0.75f);
+            var trim = new Paint(night ? "77739A" : "E2D8C6", 0f, 0.25f).With(Detail.Concrete, 0.6f);
+            k.Push(new Vector3(0f, 0f, Front));
+            k.Use = wall;
+            k.Box(new Vector3(0f, -12f, 0.02f), new Vector3(HalfWidth * 2f + 0.04f, 23.7f, 0.1f));
+            Facade(k, HalfWidth * 2f, 24f, night, new System.Random(root.name.Length + (root.name.EndsWith("1") ? 40 : 11)), wall, trim, root.name.EndsWith("1") ? 1f : -1f);
+            k.Pop();
+            k.ToObject("Facade", root, near);
         }
 
         static void Place(GameObject prefab, Transform root, Vector3 at, float yaw, Vector3 scale)

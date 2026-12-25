@@ -271,7 +271,7 @@ namespace SniperDuel.EditorTools
                 Prop("barrier", "Barrier", Surface.Concrete), Prop("airunit", "AirUnit", Surface.Metal),
             };
             foreach (var kind in ArenaLayouts.PropKinds.Keys)
-                if (!ArenaLayouts.PropKinds[kind].Heavy && c.props.All(p => p.kind != kind)) Debug.LogWarning("[SniperDuel] No art for prop kind " + kind);
+                if (c.props.All(p => p.kind != kind) && PropFactory.Model(kind) == null) Debug.LogWarning("[SniperDuel] No art for prop kind " + kind);
             c.barrelPrefab = Prefab("Props/FuelBarrel");
             c.barrelBroken = Prefab("Props/FuelBarrel_Break");
             c.roofTile = Prefab("Props/RoofTile");
@@ -301,6 +301,7 @@ namespace SniperDuel.EditorTools
             c.hitMarker = Load<Texture2D>(Pack + "/Effects/Textures/HitMarker.png");
             c.hitMarkerHead = Load<Texture2D>(Pack + "/Effects/Textures/HitMarker_Head.png");
             c.casing = Prefab("Ammo/Casing");
+            c.bullet = Prefab("Ammo/Bullet");
             c.fragGrenade = Prefab("Ammo/FragGrenade");
             c.smokeGrenade = Prefab("Ammo/SmokeGrenade");
 
@@ -311,7 +312,13 @@ namespace SniperDuel.EditorTools
             c.wallMaterial = c.chunkMaterial = c.debrisMaterial = brick;
             c.buildingMaterial = plaster;
             c.skylineMaterial = Shaded("M_Skyline", "SniperDuel/Skyline", m => { });
-            c.kitMaterial = Shaded("M_Kit", "SniperDuel/Kit", m => { });
+            c.kitMaterial = Shaded("M_Kit", "SniperDuel/Kit", m =>
+            {
+                var details = Load<Texture2DArray>($"{Root}/Textures/details.png");
+                m.SetTexture("_Details", details);
+                m.SetFloat("_DetailOn", details != null ? 1f : 0f);
+            });
+            c.coverShader = Shader.Find("SniperDuel/Cover");
             c.outfitPaint = Shader.Find("Hidden/SniperDuel/OutfitPaint");
             var plain = Load<Material>(Pack + "/Materials/Rook_Outfit.mat");
             if (plain != null) c.outfitGlow = Shaded("M_OutfitGlow", plain.shader.name, m =>
@@ -324,50 +331,103 @@ namespace SniperDuel.EditorTools
                 m.SetColor("_EmissionColor", Color.white);
             });
             c.waterMaterial = Shaded("M_Water", "SniperDuel/Water", m => { });
-            var sand = Tiled("M_Sand", "sand", 0.08f, 0.4f);
-            var sandstone = Tiled("M_Sandstone", "sandstone", 0.08f, 0.5f);
-            var snow = Tiled("M_Snow", "snow", 0.35f, 0.3f);
+            Material Puff(string name, float lumpy, float add, float power) => Shaded(name, "SniperDuel/Puff", m => { m.SetFloat("_Lumpy", lumpy); m.SetFloat("_Add", add); m.SetFloat("_Power", power); });
+            c.puffMaterial = Puff("M_Puff", 1f, 0f, 1f);
+            c.moteMaterial = Puff("M_Mote", 0f, 0f, 1.1f);
+            c.sparkMaterial = Puff("M_Spark", 0f, 1f, 2.4f);
+            c.lavaMaterial = Shaded("M_Lava", "SniperDuel/Lava", m => { });
+            c.puddleMaterial = Floor("M_Puddles", "roof", 0.5f, 0.1f, puddles: 0.56f, size: 0.3f, overlay: true);
+            var sandstone = Tiled("M_Sandstone", "sandstone", 0.08f, 0.5f, "E9DDD0");
             var cinder = Tiled("M_Cinder", "cinder", 0.2f, 0.5f);
             var moss = Tiled("M_Moss", "moss", 0.12f, 0.45f);
             var corrugated = Tiled("M_Corrugated", "corrugated", 0.35f, 0.5f);
-            var tile = Tiled("M_Tile", "tile", 0.75f, 0.5f);
+            var barn = Tiled("M_Barn", "planks", 0.15f, 0.55f, "C46A50");
+            var stripes = Tiled("M_FairBoards", "planks", 0.3f, 0.55f, "D9A24E");
+            var ashlar = Tiled("M_Ashlar", "flag", 0.18f, 0.6f, "FFF6E8");
+            var plates = Tiled("M_Plates", "plate", 0.45f, 0.6f, "D6BC9C", 0.35f);
+            var hull = Tiled("M_Hull", "panel", 0.5f, 0.5f, "F4F6FA", 0.1f);
             c.looks = new List<ArenaLook>
             {
                 new ArenaLook
                 {
-                    arenaId = "rooftop", wall = brick, building = plaster, wallSurface = Surface.Brick, sun = Hex("FFF1D8"), sunIntensity = 1.75f, sunAngles = new Vector3(46f, -38f, 0f),
-                    ambientSky = Hex("A9C6E8"), ambientEquator = Hex("A8A79F"), ambientGround = Hex("6B645B"), haze = Hex("C4DDEE"),
-                    sky = Sky("M_Sky_Day", "2F74C4", "BBDDF2", "C4DDEE", "FFFFFF", "BFD3E8", 0.55f, "FFF3D0"),
+                    arenaId = "rooftop", wall = brick, ground = Floor("M_RoofDeck", "paver", 0.42f, 0.18f, puddles: 0.36f, size: 0.24f, gloss: 0.1f, tint: "F0E6D8"), building = plaster, wallSurface = Surface.Brick, sun = Hex("FFEACA"), sunIntensity = 1.9f, sunAngles = new Vector3(42f, -38f, 0f),
+                    ambientSky = Hex("9DBEE6"), ambientEquator = Hex("A09E96"), ambientGround = Hex("5E574F"), haze = Hex("C4DDEE"), mirror = true,
+                    sky = Sky("M_Sky_Day", "2368BE", "BBDDF2", "C4DDEE", "FFFFFF", "AFC8E2", 0.6f, "FFF3D0"),
                 },
                 new ArenaLook
                 {
-                    arenaId = "harbor", wall = corrugated, ground = concreteWall, building = concreteWall, wallSurface = Surface.Metal, sun = Hex("FFC38A"), sunIntensity = 1.8f, sunAngles = new Vector3(24f, 48f, 0f),
-                    ambientSky = Hex("A79FC4"), ambientEquator = Hex("B99A86"), ambientGround = Hex("6A5650"), haze = Hex("F5C9A4"),
-                    sky = Sky("M_Sky_Sunset", "4A6FB0", "FFC894", "F5C9A4", "FFE3C2", "D9909A", 0.5f, "FFC878"),
+                    arenaId = "harbor", wall = corrugated, ground = Floor("M_Quay", "concrete", 0.35f, 0.2f, puddles: 0.42f, size: 0.26f, gloss: 0.12f, tint: "D8D0C6"), building = concreteWall, wallSurface = Surface.Metal,
+                    sun = Hex("FFB878"), sunIntensity = 2f, sunAngles = new Vector3(22f, 48f, 0f), exposure = 0.15f, contrast = 12f, saturation = 14f, mirror = true,
+                    ambientSky = Hex("9A94C0"), ambientEquator = Hex("B08F7E"), ambientGround = Hex("5E4C4A"), haze = Hex("F5C9A4"),
+                    sky = Sky("M_Sky_Sunset", "3E63AC", "FFC188", "F5C9A4", "FFDDB4", "C9808E", 0.58f, "FFC070"),
                 },
                 new ArenaLook
                 {
-                    arenaId = "desert", wall = sandstone, ground = sand, building = sandstone, wallSurface = Surface.Brick, sun = Hex("FFE3B0"), sunIntensity = 1.95f, sunAngles = new Vector3(52f, 34f, 0f),
-                    ambientSky = Hex("9FBCDD"), ambientEquator = Hex("C79E78"), ambientGround = Hex("8A5E40"), haze = Hex("EFCFA6"),
-                    sky = Sky("M_Sky_Desert", "2D7FCB", "F3D9B0", "EFCFA6", "FFF6E6", "E8C8A4", 0.3f, "FFF0C4"),
+                    arenaId = "farm", wall = barn, ground = Floor("M_Earth", "earth", 0.42f, 0.1f, puddles: 0.2f, size: 0.22f, bump: 1.2f), outer = Floor("M_Meadow", "grass", 0.4f, 0.08f, bump: 1.2f), building = sandstone, wallSurface = Surface.Wood,
+                    sun = Hex("FFD494"), sunIntensity = 2.1f, sunAngles = new Vector3(30f, -52f, 0f), exposure = 0.12f, contrast = 12f, saturation = 14f, mirror = true,
+                    ambientSky = Hex("9CB8DC"), ambientEquator = Hex("B39A72"), ambientGround = Hex("6A5434"), haze = Hex("F2DDB0"),
+                    sky = Sky("M_Sky_Farm", "2A78D0", "FAECD2", "EBD6A8", "FFF8E8", "F0D2B4", 0.46f, "FFE2A0"),
                 },
                 new ArenaLook
                 {
-                    arenaId = "snow", wall = cinder, ground = snow, building = cinder, wallSurface = Surface.Concrete, sun = Hex("FFF2E0"), sunIntensity = 1.35f, sunAngles = new Vector3(30f, -48f, 0f),
-                    ambientSky = Hex("A9C2E6"), ambientEquator = Hex("A8B8CC"), ambientGround = Hex("8E9DB2"), haze = Hex("D5E3F0"),
-                    sky = Sky("M_Sky_Snow", "6D9FD0", "DCE8F3", "D5E3F0", "FFFFFF", "C3D2E2", 0.72f, "FFF4DE"),
+                    arenaId = "desert", wall = sandstone, ground = Floor("M_Dunes", "sand", 0.4f, 0.08f, tint: "D9CDBE", bump: 1.3f), building = sandstone, wallSurface = Surface.Brick, sun = Hex("FFE6C4"), sunIntensity = 2.1f, sunAngles = new Vector3(44f, 40f, 0f),
+                    ambientSky = Hex("93B4DC"), ambientEquator = Hex("C2946C"), ambientGround = Hex("84543A"), haze = Hex("EFCFA6"), contrast = 14f, saturation = 2f,
+                    sky = Sky("M_Sky_Desert", "1F70C4", "F6E8D0", "EFCFA6", "FFF6E6", "E8C8A4", 0.3f, "FFF0C4"),
                 },
                 new ArenaLook
                 {
-                    arenaId = "jungle", wall = moss, ground = moss, building = moss, wallSurface = Surface.Concrete, sun = Hex("FFF0B8"), sunIntensity = 1.65f, sunAngles = new Vector3(50f, 28f, 0f),
-                    ambientSky = Hex("A6C8B0"), ambientEquator = Hex("8FA47C"), ambientGround = Hex("4F5E40"), haze = Hex("BFDCC0"),
-                    sky = Sky("M_Sky_Jungle", "4C9FC4", "D6EBC8", "BFDCC0", "FFFFF0", "B9D4BE", 0.55f, "FFF6C8"),
+                    arenaId = "castle", wall = ashlar, ground = Floor("M_Flagstones", "flag", 0.4f, 0.3f, puddles: 0.4f, size: 0.3f, gloss: 0.22f, tint: "BFC6DA"), building = Tiled("M_Rampart", "flag", 0.2f, 0.4f, "8D95AC"), wallSurface = Surface.Concrete,
+                    sun = Hex("B8CBFF"), sunIntensity = 1.35f, sunAngles = new Vector3(38f, -40f, 0f), exposure = 0.35f, contrast = 12f, saturation = 12f, glow = 0.7f, mirror = true,
+                    ambientSky = Hex("5568A4"), ambientEquator = Hex("5A5F86"), ambientGround = Hex("353650"), haze = Hex("33446E"),
+                    sky = Sky("M_Sky_Castle", "0A1330", "3A5288", "24345C", "8294C4", "1E2A50", 0.42f, "DCE6FF", stars: 1f, body: 1f, at: new Vector4(-0.1f, 0.4f, 1f, 0.075f)),
                 },
                 new ArenaLook
                 {
-                    arenaId = "neon", wall = concreteWall, ground = tile, building = tile, wallSurface = Surface.Concrete, sun = Hex("A9B4FF"), sunIntensity = 1.15f, sunAngles = new Vector3(42f, -58f, 0f),
-                    ambientSky = Hex("6670B8"), ambientEquator = Hex("8A5F9E"), ambientGround = Hex("3E3560"), haze = Hex("4A3A78"),
+                    arenaId = "snow", wall = cinder, ground = Floor("M_IceSnow", "snow", 0.3f, 0.4f, puddles: 0.36f, size: 0.24f, gloss: 0.1f, wet: "8FB6D8", bump: 1.2f), outer = Tiled("M_Snow", "snow", 0.35f, 0.3f), building = cinder, wallSurface = Surface.Concrete,
+                    sun = Hex("FFDCC0"), sunIntensity = 1.35f, sunAngles = new Vector3(20f, -52f, 0f), exposure = 0.2f, contrast = 10f, saturation = 12f, glow = 0.55f, mirror = true,
+                    ambientSky = Hex("7F9CD4"), ambientEquator = Hex("8C9CC4"), ambientGround = Hex("7484AC"), haze = Hex("A9BCE0"),
+                    sky = Sky("M_Sky_Snow", "16275C", "B8B4DC", "A9BCE0", "E6D4E4", "7C8CBC", 0.22f, "FFDCC0", stars: 0.7f, aurora: 0.85f),
+                },
+                new ArenaLook
+                {
+                    arenaId = "train", wall = brick, ground = Floor("M_Paving", "flag", 0.5f, 0.35f, puddles: 0.34f, size: 0.3f, gloss: 0.2f, tint: "E6DCCB"), building = brick, wallSurface = Surface.Brick,
+                    sun = Hex("FFD0A0"), sunIntensity = 1.85f, sunAngles = new Vector3(28f, 42f, 0f), exposure = 0.15f, contrast = 12f, saturation = 10f, glow = 0.55f, mirror = true,
+                    ambientSky = Hex("9AA6C8"), ambientEquator = Hex("A89484"), ambientGround = Hex("5C5048"), haze = Hex("E6CDB8"),
+                    sky = Sky("M_Sky_Train", "5A7FB4", "F6D6B4", "E6CDB8", "FFF0DC", "B4A0A8", 0.66f, "FFD69A"),
+                },
+                new ArenaLook
+                {
+                    arenaId = "jungle", wall = moss, ground = Floor("M_TempleFloor", "moss", 0.4f, 0.15f, puddles: 0.4f, size: 0.3f, tint: "E2E6D0", bump: 1.2f), building = moss, wallSurface = Surface.Concrete, sun = Hex("FFECB0"), sunIntensity = 1.85f, sunAngles = new Vector3(46f, 30f, 0f),
+                    ambientSky = Hex("96BEA6"), ambientEquator = Hex("80966C"), ambientGround = Hex("445236"), haze = Hex("BFDCC0"), contrast = 14f, saturation = 12f, mirror = true,
+                    sky = Sky("M_Sky_Jungle", "3E93BC", "D6EBC8", "BFDCC0", "FFFFF0", "A9C8B4", 0.6f, "FFF6C8"),
+                },
+                new ArenaLook
+                {
+                    arenaId = "forge", wall = plates, ground = Floor("M_Deck", "plate", 0.6f, 0.5f, gloss: 0.42f, blur: 2.4f, puddles: 0.28f, size: 0.3f, tint: "A8ACB2", metal: 0.4f), building = Tiled("M_Ironworks", "plate", 0.35f, 0.4f, "6A5C58", 0.3f), wallSurface = Surface.Metal,
+                    sun = Hex("FFD2AC"), sunIntensity = 1.6f, sunAngles = new Vector3(40f, -36f, 0f), exposure = 0.3f, contrast = 14f, saturation = 10f, glow = 0.85f, mirror = true,
+                    ambientSky = Hex("7C88A6"), ambientEquator = Hex("8A7470"), ambientGround = Hex("8E4C2E"), haze = Hex("5C2E26"),
+                    sky = Sky("M_Sky_Forge", "1E1420", "8A3A22", "5C2E26", "B4583A", "2C1A22", 0.85f, "FF9A5A"),
+                },
+                new ArenaLook
+                {
+                    arenaId = "neon", wall = concreteWall, ground = Floor("M_WetTiles", "tile", 0.5f, 0.75f, puddles: 0.5f, size: 0.3f, gloss: 0.5f, blur: 2f, rain: 1f, tint: "C2C6DC"), building = Tiled("M_Tile", "tile", 0.75f, 0.5f), wallSurface = Surface.Concrete,
+                    sun = Hex("A9B4FF"), sunIntensity = 1.2f, sunAngles = new Vector3(42f, -58f, 0f), exposure = 0.3f, contrast = 14f, saturation = 16f, glow = 0.9f, mirror = true,
+                    ambientSky = Hex("5A66B4"), ambientEquator = Hex("80568E"), ambientGround = Hex("382F5A"), haze = Hex("4A3A78"),
                     sky = Sky("M_Sky_Night", "0D1236", "5C3F8C", "4A3A78", "8E6BC0", "2C2A5E", 0.45f, "C9D4FF"),
+                },
+                new ArenaLook
+                {
+                    arenaId = "fair", wall = stripes, ground = Floor("M_Boardwalk", "planks", 0.4f, 0.4f, puddles: 0.4f, size: 0.28f, gloss: 0.3f, blur: 2.6f, tint: "A87C5C"), building = Tiled("M_FairPier", "planks", 0.2f, 0.4f, "5E4A5C"), wallSurface = Surface.Wood,
+                    sun = Hex("BDB4FF"), sunIntensity = 1.15f, sunAngles = new Vector3(40f, 44f, 0f), exposure = 0.3f, contrast = 12f, saturation = 14f, glow = 0.9f, mirror = true,
+                    ambientSky = Hex("5C5AA4"), ambientEquator = Hex("8C6480"), ambientGround = Hex("503A50"), haze = Hex("3E2E62"),
+                    sky = Sky("M_Sky_Fair", "0C0E30", "6A3E78", "3E2E62", "9A6AA8", "221C48", 0.36f, "E4DCFF", stars: 0.9f, body: 1f, at: new Vector4(-0.13f, 0.38f, 1f, 0.045f)),
+                },
+                new ArenaLook
+                {
+                    arenaId = "luna", wall = hull, ground = Floor("M_LandingDeck", "panel", 0.4f, 0.6f, gloss: 0.4f, blur: 2.2f, tint: "8E949E", metal: 0.2f), outer = Floor("M_Regolith", "regolith", 0.3f, 0.05f, tint: "D2D2D8", bump: 1.4f), building = Tiled("M_MoonRock", "regolith", 0.05f, 0.3f), wallSurface = Surface.Metal,
+                    sun = Hex("FFF8EC"), sunIntensity = 2.3f, sunAngles = new Vector3(32f, -46f, 0f), contrast = 16f, saturation = 8f, glow = 0.6f, mirror = true,
+                    ambientSky = Hex("4C5876"), ambientEquator = Hex("565C6E"), ambientGround = Hex("4A4A52"), haze = Hex("1A1E2C"),
+                    sky = Sky("M_Sky_Luna", "010207", "060A18", "10131E", "000000", "000000", 0f, "FFFFFF", stars: 1f, body: 2f, at: new Vector4(0.09f, 0.345f, 1f, 0.115f)),
                 },
             };
             EditorUtility.SetDirty(c);
@@ -379,18 +439,43 @@ namespace SniperDuel.EditorTools
         static Color Hex(string hex) => ColorUtility.TryParseHtmlString("#" + hex, out var c) ? c : Color.magenta;
 
         /// <param name="scale">Repeats per metre.</param>
-        static Material Tiled(string name, string texture, float smoothness, float scale = 1f) => Shaded(name, "Universal Render Pipeline/Lit", m =>
+        static Material Tiled(string name, string texture, float smoothness, float scale = 1f, string tint = "FFFFFF", float metal = 0f) => Shaded(name, "Universal Render Pipeline/Lit", m =>
         {
             m.SetTexture("_BaseMap", Load<Texture2D>($"{Root}/Textures/{texture}_C.png"));
             var normal = Load<Texture2D>($"{Root}/Textures/{texture}_N.png");
             m.SetTexture("_BumpMap", normal);
             CoreUtils.SetKeyword(m, "_NORMALMAP", normal != null);
             m.SetTextureScale("_BaseMap", Vector2.one * scale);
+            m.SetColor("_BaseColor", Hex(tint));
             m.SetFloat("_Smoothness", smoothness);
+            m.SetFloat("_Metallic", metal);
             m.enableInstancing = true;
         });
 
-        static Material Sky(string name, string top, string horizon, string bottom, string cloud, string shade, float cover, string sun) => Shaded(name, "SniperDuel/Sky", m =>
+        /// <summary>A floor that can be wet or polished (Ground.shader).</summary>
+        static Material Floor(string name, string texture, float scale, float smooth, float puddles = 0f, float size = 0.33f, float gloss = 0f, float blur = 3f, float rain = 0f, string tint = "FFFFFF", string wet = "8C8F99", float metal = 0f, float bump = 1f, bool overlay = false) => Shaded(name, "SniperDuel/Ground", m =>
+        {
+            m.SetTexture("_BaseMap", Load<Texture2D>($"{Root}/Textures/{texture}_C.png"));
+            m.SetTexture("_BumpMap", Load<Texture2D>($"{Root}/Textures/{texture}_N.png"));
+            m.SetColor("_BaseColor", Hex(tint));
+            m.SetColor("_WetTint", Hex(wet));
+            m.SetFloat("_Scale", scale);
+            m.SetFloat("_Smoothness", smooth);
+            m.SetFloat("_Metallic", metal);
+            m.SetFloat("_Bump", bump);
+            m.SetFloat("_Gloss", gloss);
+            m.SetFloat("_Blur", blur);
+            m.SetFloat("_Puddles", puddles);
+            m.SetFloat("_PuddleSize", size);
+            m.SetFloat("_Rain", rain);
+            m.SetFloat("_Overlay", overlay ? 1f : 0f);
+            m.SetFloat("_Src", (float)UnityEngine.Rendering.BlendMode.One);
+            m.SetFloat("_Dst", (float)(overlay ? UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha : UnityEngine.Rendering.BlendMode.Zero));
+            m.SetFloat("_ZW", overlay ? 0f : 1f);
+            m.renderQueue = overlay ? 2460 : -1;
+        });
+
+        static Material Sky(string name, string top, string horizon, string bottom, string cloud, string shade, float cover, string sun, float stars = 0f, float aurora = 0f, float body = 0f, Vector4 at = default) => Shaded(name, "SniperDuel/Sky", m =>
         {
             m.SetColor("_Top", Hex(top));
             m.SetColor("_Horizon", Hex(horizon));
@@ -399,6 +484,10 @@ namespace SniperDuel.EditorTools
             m.SetColor("_CloudShade", Hex(shade));
             m.SetFloat("_Cover", cover);
             m.SetColor("_Sun", Hex(sun));
+            m.SetFloat("_Stars", stars);
+            m.SetFloat("_Aurora", aurora);
+            m.SetFloat("_Body", body);
+            if (body > 0f) m.SetVector("_BodyDir", at);
         });
 
         static Material Shaded(string name, string shader, System.Action<Material> set)
@@ -419,7 +508,7 @@ namespace SniperDuel.EditorTools
         // ------------------------------------------------------------------ portraits
 
         /// <summary>The pack's rifle as one plain mesh in gun space, its stub of a stock drawn out to full length.</summary>
-        static void BuildScout()
+        internal static void BuildScout()
         {
             var go = Object.Instantiate(HeroLibrary.Prefab(HeroCatalog.DefaultHeroId));
             try
@@ -438,6 +527,14 @@ namespace SniperDuel.EditorTools
                 for (int i = 0; i < v.Length; i++)
                 {
                     n[i] = (toGun * weapon.InverseTransformDirection(skin.transform.TransformDirection(n[i]))).normalized;
+                    if (v[i].z > -0.079f && v[i].z < -0.0365f && v[i].y < 0.03f)
+                    {
+                        // The pack's pistol grip is too short for the heroes' hands: two centimetres longer.
+                        v[i].x *= Mathf.Lerp(1.07f, 1f, Mathf.InverseLerp(0f, 0.03f, v[i].y));
+                        if (v[i].y < -0.006f) v[i].y = -0.006f + (v[i].y + 0.006f) * 1.55f;
+                    }
+                    // The trigger a finger's breadth closer.
+                    if (Mathf.Abs(v[i].x) < 0.0047f && v[i].y > 0.011f && v[i].y < 0.0455f && v[i].z > -0.0075f && v[i].z < 0.0095f) v[i].z -= 0.011f;
                     if (v[i].z >= hand) continue;
                     v[i].z = hand + (v[i].z - hand) * stretch;
                     n[i] = new Vector3(n[i].x, n[i].y, n[i].z / stretch).normalized;
@@ -582,7 +679,7 @@ namespace SniperDuel.EditorTools
     /// <summary>Import settings for the project's own generated textures, icons, portraits and audio.</summary>
     sealed class ProjectImport : AssetPostprocessor
     {
-        public override uint GetVersion() => 2;
+        public override uint GetVersion() => 4;
 
         void OnPreprocessTexture()
         {
@@ -606,12 +703,23 @@ namespace SniperDuel.EditorTools
                     case "ribbon": t.spriteBorder = new Vector4(44f, 22f, 44f, 22f); break;
                     case "pill": case "pill_shine": t.spriteBorder = new Vector4(32f, 0f, 32f, 0f); break;
                 }
-                if (file == "stripes") t.wrapMode = TextureWrapMode.Repeat;
+                if (file == "stripes" || file == "marks") t.wrapMode = TextureWrapMode.Repeat;
                 // Small and seen on every screen: block compression would show on the outlines.
                 if (assetPath.Contains("/Resources/UI/")) t.textureCompression = TextureImporterCompression.Uncompressed;
             }
             else if (assetPath.Contains("/Textures/"))
             {
+                if (assetPath.EndsWith("/details.png"))
+                {
+                    // 16 surface layers in one sheet, read by the Kit shader as an array.
+                    t.textureShape = TextureImporterShape.Texture2DArray;
+                    t.sRGBTexture = false;
+                    t.maxTextureSize = 2048;
+                    var s = new TextureImporterSettings();
+                    t.ReadTextureSettings(s);
+                    s.flipbookColumns = s.flipbookRows = 4;
+                    t.SetTextureSettings(s);
+                }
                 if (assetPath.EndsWith("_N.png")) t.textureType = TextureImporterType.NormalMap;
                 t.anisoLevel = 4;
             }
@@ -627,7 +735,7 @@ namespace SniperDuel.EditorTools
             s.compressionFormat = loop ? AudioCompressionFormat.Vorbis : AudioCompressionFormat.ADPCM;
             s.quality = 0.6f;
             a.defaultSampleSettings = s;
-            a.forceToMono = true;
+            a.forceToMono = !loop && !assetPath.Contains("/shot_") && !assetPath.Contains("/explosion") && !assetPath.EndsWith("/win.wav") && !assetPath.EndsWith("/lose.wav");
         }
     }
 }

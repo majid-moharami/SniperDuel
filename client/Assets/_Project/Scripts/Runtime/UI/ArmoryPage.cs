@@ -71,7 +71,8 @@ namespace SniperDuel.UI
         static Cell MakeCell(Transform grid, Color color, string name, int price, bool gems, System.Action pick)
         {
             var c = new Cell { Color = color, Button = UIFactory.CardButton(name, grid, color, pick) };
-            UIFactory.Panel("Well", c.Button.transform, UIFactory.Alpha(UIFactory.Ink, 0.28f)).Inset(10f, 62f, 10f, 10f);
+            var well = UIFactory.Window("Well", c.Button.transform, UIFactory.Alpha(UIFactory.Hex("A9CBFF"), 0.34f)).Inset(10f, 62f, 10f, 10f);
+            UIFactory.Image("Light", well.transform, new Color(1f, 1f, 1f, 0.5f)).Box(0.5f, 0.5f, 0f, 0f, 420f, 260f).sprite = UIFactory.Sprite("glow");
             c.Picture = UIFactory.Stretch("Picture", c.Button.transform).gameObject.AddComponent<RawImage>().Box(0.5f, 1f, 0f, -84f, 300f, 137f);
             c.Picture.raycastTarget = false;
             UIFactory.Text("Name", c.Button.transform, name.ToUpperInvariant(), 32, TextAnchor.MiddleLeft).Fit().Bottom(14f, 48f, 22f, 0f, 0f, 0.56f);

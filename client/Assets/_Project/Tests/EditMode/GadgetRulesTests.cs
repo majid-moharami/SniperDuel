@@ -146,6 +146,7 @@ namespace SniperDuel.Tests
                 if (Defender.Side != prop.Side) { Run(cfg.AimingSeconds + cfg.HidingSeconds); }
             }
             Assert.IsTrue(prop.Broken);
+            Assert.LessOrEqual(shots, 6);
             Assert.AreEqual(1, outbox.Of<PropStateMsg>(OpCodes.PropState).Count(m => m.PropId == prop.PropId && m.Broken));
         }
 
@@ -164,7 +165,7 @@ namespace SniperDuel.Tests
                     Assert.IsTrue(props.Any(o => o.Side == 1 && o.X == -p.X && o.Z == -p.Z && o.Kind == p.Kind), id + " " + p.PropId);
                 var ids = walls.Select(w => w.WallId).Concat(props.Select(p => p.PropId)).Concat(barrels.Select(b => b.BarrelId)).ToList();
                 CollectionAssert.AllItemsAreUnique(ids);
-                Assert.IsTrue(props.Any(p => p.Side == 0 && ArenaLayouts.PropKinds[p.Kind].Heavy), "one piece of armoured cover per side");
+                Assert.GreaterOrEqual(walls.Count(w => w.Side == 0) + props.Count(p => p.Side == 0), 6, id + " has enough cover");
             }
         }
 

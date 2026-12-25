@@ -1,3 +1,4 @@
+using SniperDuel.App;
 using UnityEngine;
 
 namespace SniperDuel.Gameplay
@@ -8,7 +9,7 @@ namespace SniperDuel.Gameplay
     /// </summary>
     public sealed class CameraRig : MonoBehaviour
     {
-        public enum View { Cover, Scope, Overview, Free }
+        public enum View { Cover, Scope, Overview, Free, Cinema }
 
         public Camera Camera { get; private set; }
         public View CurrentView { get; private set; } = View.Overview;
@@ -39,6 +40,7 @@ namespace SniperDuel.Gameplay
             rig.Camera.farClipPlane = 320f;
             rig.Camera.clearFlags = CameraClearFlags.Skybox;
             rig.Camera.backgroundColor = new Color(0.55f, 0.7f, 0.85f);
+            GraphicsQuality.Use(rig.Camera);
             return rig;
         }
 
@@ -88,10 +90,21 @@ namespace SniperDuel.Gameplay
             TargetFov = fov;
         }
 
+        /// <summary>Exactly here, now. For moments that direct the camera themselves.</summary>
+        public void Cinema(Vector3 at, Quaternion rot, float fov)
+        {
+            CurrentView = View.Cinema;
+            desiredPos = at;
+            desiredRot = rot;
+            TargetFov = fov;
+        }
+
         void LateUpdate()
         {
-            float dt = Time.deltaTime;
+            float dt = CurrentView == View.Cinema ? Time.unscaledDeltaTime : Time.deltaTime;
             CameraShake.Decay(dt);
+            if (CurrentView == View.Cinema) SnapNow();
+            else
             if (CurrentView == View.Scope)
             {
                 scopeTime += dt;

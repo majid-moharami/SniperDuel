@@ -327,15 +327,182 @@ function tile() {
   }, H, 3.4);
 }
 
-brick();
-concrete();
-plaster();
-roof();
-sand();
-sandstone();
-snow();
-cinder();
-moss();
-corrugated();
-tile();
-console.log(`Textures: 11 materials -> ${dir}`);
+/** Terrace slabs of a flat roof: big, level, tidy joints, rain stains, a chipped corner here and there. */
+function paver() {
+  const C = 4, s = N / C, r = rng(191), tone = Array.from({ length: C * C }, () => r()), chip = Array.from({ length: C * C }, () => [r() < 0.3, r() < 0.5, r() < 0.5, 5 + r() * 9]);
+  const grain = fbm(192, 110, 2, 0.8), pores = cellular(193, 90, 0.95), mott = fbm(194, 7, 5, 0.55), stain = fbm(195, 4, 4, 0.55), H = field(), M = field();
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, id = Math.floor(y / s) * C + Math.floor(x / s), u = x % s, v = y % s, e = Math.min(u, s - u, v, s - v), [on, a, b, size] = chip[id];
+    const corner = on ? smooth(size - 2, size + 2, Math.hypot(a ? u : s - u, b ? v : s - v) + grain(x, y) * 3) : 1;
+    M[i] = smooth(1.2, 4.5, e) * (0.35 + 0.65 * corner);
+    H[i] = M[i] * 0.7 + tone[id] * 0.05 + mott(x, y) * 0.07 + grain(x, y) * 0.07 - smooth(0.25, 0.1, pores(x, y)[0]) * 0.1;
+  }
+  save('paver', (x, y, i) => {
+    const id = Math.floor(y / s) * C + Math.floor(x / s);
+    let c = mul(mix([168, 163, 156], [204, 198, 189], tone[id]), 1 + mott(x, y) * 0.16 + grain(x, y) * 0.1);
+    c = mix(c, [138, 132, 124], smooth(0.05, 0.5, stain(x, y)) * 0.38);
+    return mix([84, 80, 76], c, 0.1 + 0.9 * M[i]);
+  }, H, 3.2);
+}
+
+/** Old boards with nail heads and split ends; neutral grey-brown so it takes any paint. */
+function planks() {
+  const C = 8, w = N / C, r = rng(131), tone = Array.from({ length: C * 2 }, () => r()), cut = Array.from({ length: C }, () => Math.floor(r() * N));
+  const grain = fbm(132, 60, 3, 0.6, 3), streak = fbm(133, 22, 3, 0.55, 2), worn = fbm(134, 5, 4), H = field(), M = field(), K = field();
+  for (let c = 0; c < C; c++) for (const y of [cut[c] + 12, cut[c] - 12]) for (const x of [0.25, 0.75]) dot(K, (c + x) * w, y, 3.2, 1);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, c = Math.floor(x / w), e = Math.min(x % w, w - (x % w)), k = Math.abs(((y - cut[c] + N * 1.5) % N) - N / 2);
+    M[i] = smooth(0.8, 3.4, e) * smooth(0.5, 2.5, k);
+    H[i] = M[i] * 0.8 + grain(x, y) * 0.22 + streak(x, y) * 0.12 - K[i] * 0.15;
+  }
+  save('planks', (x, y, i) => {
+    const c = Math.floor(x / w), id = c;
+    let p = mul(mix([176, 160, 140], [214, 200, 182], tone[id]), 1 + grain(x, y) * 0.28 + streak(x, y) * 0.2);
+    p = mix(p, [138, 128, 118], smooth(0.12, 0.5, worn(x, y)) * 0.5);
+    p = mix([58, 48, 40], p, 0.1 + 0.9 * M[i]);
+    return mix(p, [70, 62, 58], K[i] * 0.85);
+  }, H, 4);
+}
+
+/** Farm earth: crumbs, pebbles, bits of straw and grass creeping in. */
+function earth() {
+  const broad = fbm(141, 4, 5, 0.55), crumb = fbm(142, 40, 3, 0.7), fine = fbm(143, 110, 2, 0.8), grass = fbm(144, 6, 5, 0.6), warp = fbm(145, 26, 2, 0.6), r = rng(146);
+  const S = field(), H = field(), T = field(), P = field();
+  for (let k = 0; k < 420; k++) { // straw
+    let x = r() * N, y = r() * N; const a = r() * Math.PI * 2, l = 8 + r() * 26;
+    for (let s = 0; s < l; s++) { x += Math.cos(a); y += Math.sin(a); dot(S, x, y, 0.8, 0.55 + r() * 0.45); }
+  }
+  for (let k = 0; k < 2600; k++) { // blades of grass where it grows
+    let x = r() * N, y = r() * N; if (grass(x, y) < 0.12) continue; const a = r() * Math.PI * 2, l = 5 + r() * 12;
+    for (let s = 0; s < l; s++) { x += Math.cos(a); y += Math.sin(a); dot(T, x, y, 1.1 - s / l * 0.6, 0.45 + r() * 0.55); }
+  }
+  for (let k = 0; k < 95; k++) { // pebbles, few big ones, never round
+    const cx = r() * N, cy = r() * N, big = 2 + r() ** 3 * 9, sq = 0.6 + r() * 0.4, a = r() * Math.PI, ca = Math.cos(a), sa = Math.sin(a), R = Math.ceil(big * 1.6);
+    for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) {
+      const u = (x * ca + y * sa) / big, v = (y * ca - x * sa) / (big * sq), d = Math.hypot(u, v) + warp(cx + x, cy + y) * 0.35, i = wrap(Math.floor(cy) + y) * N + wrap(Math.floor(cx) + x);
+      P[i] = Math.max(P[i], smooth(1.05, 0.8, d));
+    }
+  }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x;
+    H[i] = broad(x, y) * 0.35 + crumb(x, y) * 0.22 + fine(x, y) * 0.08 + P[i] * 0.35 + S[i] * 0.16 + T[i] * 0.3;
+  }
+  save('earth', (x, y, i) => {
+    let c = mul(mix([122, 90, 60], [164, 128, 86], clamp(0.5 + broad(x, y))), 1 + crumb(x, y) * 0.28 + fine(x, y) * 0.12);
+    c = mix(c, mul([172, 162, 148], 1 + fine(x, y) * 0.2), P[i] * 0.9);
+    c = mix(c, [222, 190, 110], S[i] * 0.8);
+    return mix(c, mix([70, 104, 40], [134, 160, 62], clamp(0.5 + fine(x, y) + crumb(x, y) * 0.5)), T[i] * 0.95);
+  }, H, 4);
+}
+
+/** Meadow: thousands of blades over dark soil, some dry, some clover. */
+function grass() {
+  const broad = fbm(151, 4, 4, 0.55), fine = fbm(152, 90, 2, 0.8), r = rng(153), T = field(), H = field(), D = field(), C = field();
+  for (let k = 0; k < 15000; k++) {
+    let x = r() * N, y = r() * N; const a = r() * Math.PI * 2, bend = (r() - 0.5) * 0.12, l = 9 + r() * 17, v = 0.3 + 0.7 * r(), dry = r() < 0.1 ? 1 : 0; let b = a;
+    for (let s = 0; s < l; s++) {
+      b += bend; x += Math.cos(b); y += Math.sin(b); const u = s / l;
+      const i = wrap(Math.floor(y)) * N + wrap(Math.floor(x)), h = v * (0.45 + 0.55 * u);
+      if (h > T[i]) { D[i] = dry; }
+      dot(T, x, y, 1.25 - u * 0.7, h);
+    }
+  }
+  for (let k = 0; k < 70; k++) { const cx = r() * N, cy = r() * N, a = r() * 6.28; for (let q = 0; q < 3; q++) dot(C, cx + Math.cos(a + q * 2.09) * 4, cy + Math.sin(a + q * 2.09) * 4, 3.6, 0.9); }
+  for (let i = 0; i < N * N; i++) H[i] = Math.max(T[i], C[i]);
+  save('grass', (x, y, i) => {
+    let c = mix([44, 62, 24], mix([112, 142, 54], [146, 168, 70], clamp(0.5 + broad(x, y) * 1.2)), T[i]);
+    c = mix(c, [186, 176, 98], D[i] * T[i] * 0.7);
+    c = mix(c, [84, 132, 58], C[i] * 0.85);
+    return mul(c, 1 + fine(x, y) * 0.16);
+  }, H, 3.4);
+}
+
+/** Castle paving: long worn slabs in rows. */
+function flag() {
+  const ROWS = 5, bh = N / ROWS, r = rng(151), rows = [];
+  for (let k = 0; k < ROWS; k++) { const cuts = []; let x = r() * 60; while (x < N - 50) { cuts.push(x); x += 95 + r() * 85; } rows.push(cuts); }
+  const wob = fbm(152, 12, 3), grain = fbm(153, 80, 3, 0.75), mott = fbm(154, 6, 5, 0.55), lichen = fbm(155, 12, 4, 0.6), cracks = field(), H = field(), M = field(), T = field();
+  for (let k = 0; k < 9; k++) crack(cracks, r, r() * N, r() * N, r() * 6.28, 60 + r() * 90, 0.9);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, X = x + wob(x, y) * 5, Y = wrap(Math.floor(y + wob(y, x) * 5)), row = Math.min(ROWS - 1, Math.floor(Y / bh)), cuts = rows[row];
+    let d = 99, id = 0;
+    cuts.forEach((c, k) => { const dx = X - c, w = Math.min(Math.abs(dx), Math.abs(dx - N), Math.abs(dx + N)); if (w < d) d = w; if (dx >= 0) id = k + 1; });
+    const e = Math.min(d, Y % bh, bh - (Y % bh));
+    M[i] = smooth(1.5, 7, e);
+    T[i] = (((id % cuts.length) * 37 + row * 61) % 23) / 23;
+    H[i] = M[i] * 0.75 + T[i] * 0.12 + mott(x, y) * 0.2 + grain(x, y) * 0.1 - cracks[i] * 0.25;
+  }
+  save('flag', (x, y, i) => {
+    let c = mul(mix([118, 122, 132], [160, 162, 166], T[i]), 1 + mott(x, y) * 0.26 + grain(x, y) * 0.16 - cracks[i] * 0.35);
+    c = mix(c, [150, 156, 130], smooth(0.2, 0.42, lichen(x, y)) * 0.4);
+    return mix([62, 64, 66], c, 0.12 + 0.88 * M[i]);
+  }, H, 4.4);
+}
+
+/** Foundry floor: riveted plates with raised lozenges, soot and worn metal. */
+function plate() {
+  const C = 2, s = N / C, r = rng(161), soot = fbm(162, 5, 5, 0.55), scratch = fbm(163, 70, 2, 0.6, 5), grain = fbm(164, 100, 2, 0.8), L = field(), H = field(), M = field(), V = field();
+  for (let k = 0; k < 16; k++) for (let j = 0; j < 16; j++) {
+    const cx = (k + 0.5) * 32, cy = (j + 0.5) * 32, a = (k + j) % 2 ? 0.785 : -0.785;
+    for (let t = -9; t <= 9; t++) dot(L, cx + Math.cos(a) * t, cy + Math.sin(a) * t, 3.4 * (1 - (t / 11) ** 2), 1);
+  }
+  for (let k = 0; k < C; k++) for (let j = 0; j < C; j++) for (let e = 0; e < 5; e++) for (const [u, v] of [[14, 14 + e * (s - 28) / 4], [s - 14, 14 + e * (s - 28) / 4], [14 + e * (s - 28) / 4, 14], [14 + e * (s - 28) / 4, s - 14]]) dot(V, k * s + u, j * s + v, 6, 1);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, e = Math.min(x % s, s - (x % s), y % s, s - (y % s));
+    M[i] = smooth(1.5, 4, e);
+    if (e < 26) L[i] = 0;
+    H[i] = M[i] * 0.6 + L[i] * 0.5 + V[i] * 0.6 + grain(x, y) * 0.03 + soot(x, y) * 0.05;
+  }
+  save('plate', (x, y, i) => {
+    let c = mul([116, 112, 112], 1 + scratch(x, y) * 0.22 + grain(x, y) * 0.1);
+    c = mix(c, [186, 180, 174], (L[i] * 0.6 + V[i] * 0.5) * (0.6 + scratch(x, y)));
+    c = mix(c, [52, 44, 42], smooth(-0.05, 0.5, soot(x, y)) * 0.7);
+    c = mix(c, [128, 70, 40], smooth(0.25, 0.5, -soot(x, y)) * 0.5);
+    return mix([28, 25, 26], c, M[i]);
+  }, H, 3.6);
+}
+
+/** Moon dust with small craters and glittering grains. */
+function regolith() {
+  const broad = fbm(171, 4, 5, 0.55), dust = fbm(172, 60, 3, 0.75), r = rng(173), H = field(), G = field();
+  const bowls = Array.from({ length: 46 }, () => [r() * N, r() * N, 5 + r() ** 3 * 46]);
+  for (let k = 0; k < 500; k++) dot(G, r() * N, r() * N, 0.5 + r() * 0.8, 0.4 + r() * 0.6);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x; let h = broad(x, y) * 0.5 + dust(x, y) * 0.12;
+    for (const [cx, cy, R] of bowls) {
+      const dx = ((x - cx + N * 1.5) % N) - N / 2, dy = ((y - cy + N * 1.5) % N) - N / 2, d = Math.hypot(dx, dy) / R;
+      if (d < 1.6) h += (d < 1 ? (d * d - 1) * 0.5 + 0.16 * d : 0.16 * (1 - (d - 1) / 0.6) ** 2) * Math.min(1, R / 26);
+    }
+    H[i] = h + G[i] * 0.1;
+  }
+  save('regolith', (x, y, i) => mix(mul([172, 172, 176], 1 + broad(x, y) * 0.3 + dust(x, y) * 0.2 + clamp(H[i], -0.5, 0.3) * 0.35), [236, 238, 246], G[i] * 0.5), H, 5);
+}
+
+/** White hull panels: seams, bolts, hatches and warning marks. */
+function panel() {
+  const r = rng(181), grain = fbm(182, 90, 2, 0.8), dirt = fbm(183, 6, 5, 0.55), drip = fbm(184, 40, 3, 0.55, 3), H = field(), M = field(), T = field(), B = field(), D = field();
+  const cells = [[0, 0, 256, 192], [256, 0, 256, 96], [256, 96, 128, 96], [384, 96, 128, 96], [0, 192, 128, 320], [128, 192, 256, 160], [384, 192, 128, 160], [128, 352, 384, 160]];
+  cells.forEach(([x0, y0, w, h], k) => {
+    const tone = r(), hatch = k === 5 || k === 0;
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+      const i = y * N + x, e = Math.min(x - x0, x0 + w - 1 - x, y - y0, y0 + h - 1 - y);
+      M[i] = smooth(1, 4, e);
+      T[i] = tone;
+      if (hatch) { const q = Math.max(Math.abs(x - x0 - w / 2) - w / 2 + 34, Math.abs(y - y0 - h / 2) - h / 2 + 34); D[i] = smooth(3, 0.5, Math.abs(q)); }
+    }
+    for (const [u, v] of [[12, 12], [w - 12, 12], [12, h - 12], [w - 12, h - 12]]) dot(B, x0 + u, y0 + v, 4.2, 1);
+  });
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = y * N + x; H[i] = M[i] * 0.7 - D[i] * 0.4 + B[i] * 0.3 + grain(x, y) * 0.02; }
+  save('panel', (x, y, i) => {
+    let c = mul(mix([206, 210, 216], [236, 238, 240], T[i]), 1 + grain(x, y) * 0.04 + dirt(x, y) * 0.07);
+    c = mix(c, [150, 146, 140], smooth(0.1, 0.5, drip(x, y)) * 0.35);
+    c = mix(c, [120, 124, 132], D[i] * 0.7 + B[i] * 0.5);
+    if (y > 368 && y < 384 && x > 140 && x < 500) c = ((x + y) >> 4) % 2 ? [226, 120, 40] : c;
+    return mix([70, 74, 82], c, M[i]);
+  }, H, 3.6);
+}
+
+const all = { brick, concrete, plaster, roof, sand, sandstone, snow, cinder, moss, corrugated, tile, paver, planks, earth, grass, flag, plate, regolith, panel };
+const wanted = process.argv.slice(2);
+for (const [name, make] of Object.entries(all)) if (!wanted.length || wanted.includes(name)) make();
+console.log(`Textures: ${wanted.length || Object.keys(all).length} materials -> ${dir}`);

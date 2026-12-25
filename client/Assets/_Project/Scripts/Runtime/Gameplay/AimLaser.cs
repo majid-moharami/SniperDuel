@@ -23,7 +23,7 @@ namespace SniperDuel.Gameplay
             go.transform.SetParent(parent, false);
             var laser = go.AddComponent<AimLaser>();
             laser.line = Line(go.transform, "Beam", material, color, 0.022f);
-            laser.through = Line(go.transform, "Through", material, new Color(color.r, color.g, color.b, color.a * 0.3f), 0.014f);
+            laser.through = Line(go.transform, "Through", material, new Color(color.r, color.g, color.b, color.a * 0.5f), 0.014f);
             laser.dot = Dot(go.transform, material, color, 0.09f);
             laser.mark = Dot(go.transform, material, color, 0.05f);
             laser.Hide();

@@ -78,6 +78,7 @@ namespace SniperDuel.Rules
         public bool SuddenDeath => Round >= cfg.SuddenDeathRound;
         public float SmokeLeft => smokeLeft;
         public IReadOnlyList<PropState> Props => props;
+        public List<WallSpec> Walls => walls;
 
         int Scaled(double damage) => (int)Math.Floor(damage * (SuddenDeath ? cfg.SuddenDeathMultiplier : 1f) + 0.5); // Math.round semantics
 
@@ -262,7 +263,6 @@ namespace SniperDuel.Rules
             resolveNeeded = Math.Max(cfg.ResolveMinSeconds, weapon.CycleSeconds);
             var defender = Find(DefenderId);
             var hitProps = new List<PropState>();
-            PropState blocker = null;
             if (msg.Pierced != null)
                 foreach (var p in msg.Pierced)
                 {
@@ -271,21 +271,18 @@ namespace SniperDuel.Rules
                     {
                         var wall = walls.Find(w => w.WallId == p.Id);
                         if (!OnWall(wall, p.LocalHit)) continue;
-                        AddWallImpact(wall, p.LocalHit[0], p.LocalHit[1], weapon.HoleRadiusAt(sender.Loadout.WeaponLevel), true);
+                        AddWallImpact(wall, p.LocalHit[0], p.LocalHit[1], weapon.HoleRadiusAt(sender.Loadout.WeaponLevel), weapon.Breach, sender, true);
                     }
                     else if (p.Kind == HitTypes.Prop)
                     {
                         var prop = props.Find(x => x.PropId == p.Id);
                         if (prop == null || prop.Broken || hitProps.Contains(prop)) continue;
-                        if (ArenaLayouts.PropKinds[prop.Kind].Heavy) { blocker = prop; break; } // nothing gets through armour
                         hitProps.Add(prop);
                     }
                     else if (p.Kind != HitTypes.Cover) continue;
                     result.Pierced.Add(p);
                 }
-            int propDamage = Scaled(weapon.DamageAt(sender.Loadout.WeaponLevel));
             BarrelState barrel = null;
-            if (blocker != null) { result.HitType = HitTypes.Blocked; msg.PropId = blocker.PropId; }
 
             switch (result.HitType)
             {
@@ -307,13 +304,6 @@ namespace SniperDuel.Rules
                     result.IsHeadshot = head;
                     break;
 
-                case HitTypes.Blocked:
-                    var plate = props.Find(p => p.PropId == msg.PropId);
-                    if (plate == null || plate.Broken || !ArenaLayouts.PropKinds[plate.Kind].Heavy) { result.HitType = HitTypes.Miss; break; }
-                    result.PropId = plate.PropId;
-                    hitProps.Add(plate);
-                    break;
-
                 case HitTypes.Barrel:
                     barrel = barrels.Find(b => b.BarrelId == msg.BarrelId);
                     if (barrel == null || barrel.Exploded) { barrel = null; result.HitType = HitTypes.Miss; break; }
@@ -327,7 +317,7 @@ namespace SniperDuel.Rules
 
             // The result goes first, so clients show the bullet before what it breaks.
             FinishShotResult(result, defender);
-            foreach (var p in hitProps) DamageProp(p, propDamage, sender);
+            foreach (var p in hitProps) DamageProp(p, weapon.Breach, sender);
             if (barrel != null) Explode(barrel);
             CheckForKnockout();
             if (!matchEnded) SendSync(); // everyone learns that the shot is being resolved
@@ -351,7 +341,7 @@ namespace SniperDuel.Rules
         }
 
         static bool OnWall(WallSpec wall, float[] at) =>
-            wall != null && at != null && at.Length >= 2 && at[0] >= -0.2f && at[0] <= wall.Width + 0.2f && at[1] >= -0.2f && at[1] <= wall.Height + 0.2f;
+            wall != null && wall.Hp > 0 && at != null && at.Length >= 2 && at[0] >= -0.2f && at[0] <= wall.Width + 0.2f && at[1] >= -0.2f && at[1] <= wall.Height + 0.2f;
 
         void PlaceShooter()
         {
@@ -393,8 +383,12 @@ namespace SniperDuel.Rules
 
         // ---------------------------------------------------------------- destruction
 
-        WallImpactMsg AddWallImpact(WallSpec wall, float localX, float localY, float radius, bool broadcast)
+        /// <summary>Every hit tears a bigger hole than the one before, and the last one brings the whole wall down.</summary>
+        WallImpactMsg AddWallImpact(WallSpec wall, float localX, float localY, float radius, int hits, Player by, bool broadcast)
         {
+            radius *= 1f + cfg.HoleGrowth * (wall.MaxHp - wall.Hp);
+            wall.Hp = Math.Max(0, wall.Hp - hits);
+            if (wall.Hp == 0 && by != null) by.Stats.CoverBroken++;
             var impact = new WallImpactMsg
             {
                 WallId = wall.WallId,
@@ -403,6 +397,7 @@ namespace SniperDuel.Rules
                 Radius = Round2(radius),
                 Seed = rng.Next(1, int.MaxValue),
                 ImpactIndex = impactHistory.Count,
+                Shatter = wall.Hp == 0,
             };
             impactHistory.Add(impact);
             if (broadcast) outbox.Send(OpCodes.WallImpact, impact);
@@ -492,6 +487,9 @@ namespace SniperDuel.Rules
             CheckForKnockout();
         }
 
+        /// <summary>Hits a barrel deals to cover: all of them up close, one at the edge of the blast.</summary>
+        int BlastHits(double falloff) => Math.Max(1, (int)Math.Floor(cfg.BarrelCoverHits * falloff + 0.5));
+
         void DamageProp(PropState prop, int damage, Player by)
         {
             if (prop.Broken || damage <= 0) return;
@@ -519,10 +517,11 @@ namespace SniperDuel.Rules
 
             foreach (var wall in walls)
             {
+                if (wall.Hp <= 0) continue;
                 ClosestPointOnWall(wall, barrel.X, barrel.Y, barrel.Z, out float lx, out float ly, out float dist);
                 if (dist > barrel.BlastRadius) continue;
                 float falloff = 1f - dist / barrel.BlastRadius;
-                msg.AffectedWalls.Add(AddWallImpact(wall, lx, ly, 0.5f + 0.45f * falloff, false));
+                msg.AffectedWalls.Add(AddWallImpact(wall, lx, ly, 0.5f + 0.45f * falloff, BlastHits(falloff), Find(ShooterId), false));
             }
 
             foreach (var p in players)
@@ -550,7 +549,7 @@ namespace SniperDuel.Rules
                 if (prop.Broken) continue;
                 float px = prop.X - barrel.X, pz = prop.Z - barrel.Z;
                 double pd = Math.Sqrt(px * px + pz * pz);
-                if (pd <= barrel.BlastRadius) DamageProp(prop, (int)Math.Floor(cfg.PropBlastDamage * (1.0 - pd / barrel.BlastRadius) + 0.5), Find(ShooterId));
+                if (pd <= barrel.BlastRadius) DamageProp(prop, BlastHits(1.0 - pd / barrel.BlastRadius), Find(ShooterId));
             }
             CheckForKnockout();
         }

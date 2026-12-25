@@ -53,7 +53,7 @@ Shader "SniperDuel/Skyline"
                     float2 fw = fwidth(uv) * 0.7 + 0.01;
                     float2 e = smoothstep(0.22 - fw, 0.22 + fw, f) * smoothstep(0.82 + fw, 0.82 - fw, f);
                     half m = e.x * e.y * saturate(1.6 - max(fw.x, fw.y) * 3);
-                    half lit = step(1 - _LitAmount, h21(id + i.c.a * 91));
+                    half lit = step(1 - _LitAmount, h21(id + floor(i.c.a * 63 + 0.5) * 3.7));
                     col = lerp(col, lerp(_Window.rgb * (light * 0.7 + 0.3), _Lit.rgb, lit), m * 0.8);
                 }
                 float d = distance(i.w, _WorldSpaceCameraPos);

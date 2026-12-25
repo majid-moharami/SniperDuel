@@ -33,7 +33,6 @@ const HitType = {
     BODY: 'BODY',
     HEAD: 'HEAD',
     BARREL: 'BARREL',
-    BLOCKED: 'BLOCKED',   // stopped by armoured cover
     // Only inside ShotFiredMsg.pierced: these never stop a bullet.
     WALL: 'WALL',
     PROP: 'PROP',
@@ -130,6 +129,8 @@ interface WallSpec {
     height: number;
     thickness: number;
     cellCm: number;
+    hp: number;         // hits left; 0 = gone
+    maxHp: number;
 }
 
 interface WallImpactMsg {
@@ -139,6 +140,7 @@ interface WallImpactMsg {
     radius: number;
     seed: number;
     impactIndex: number;
+    shatter: boolean;   // the last hit: the whole wall comes down
 }
 
 interface ChunkTransformMsg {
@@ -157,10 +159,9 @@ interface PierceMsg {
 }
 
 interface ShotFiredMsg {
-    hitType?: string;       // where it ended: BODY, HEAD, BARREL, BLOCKED or MISS
+    hitType?: string;       // where it ended: BODY, HEAD, BARREL or MISS
     targetId?: string;
     barrelId?: string;
-    propId?: string;        // BLOCKED only
     pierced?: PierceMsg[];
     worldHit?: number[];
     origin?: number[];
@@ -172,7 +173,6 @@ interface ShotResultMsg {
     valid: boolean;
     hitType?: string;
     targetId?: string;
-    propId?: string;
     damageDealt?: number;
     remainingHp?: number;
     isHeadshot?: boolean;

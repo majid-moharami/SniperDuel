@@ -12,39 +12,75 @@ interface ArenaLayout {
 const ARENAS: { [arenaId: string]: ArenaLayout } = {
     rooftop: {
         trophies: 0,
-        walls: [{ name: 'tall_l', x: -2.8, z: -13, w: 2.4, h: 2.3 }, { name: 'mid_c', x: 0, z: -11.2, w: 1.6, h: 1.7 }],
-        props: [{ kind: 'sandbags', x: 2.3, z: -13.2 }, { kind: 'crate', x: 4.3, z: -13 }, { kind: 'plate', x: -0.4, z: -15.2 }],
+        walls: [{ name: 'tall_l', x: -2.8, z: -13, w: 2.4, h: 2.3 }, { name: 'mid_c', x: 0, z: -11.2, w: 1.6, h: 1.7 }, { name: 'low_r', x: 3.5, z: -15.4, w: 2, h: 1.4 }],
+        props: [{ kind: 'sandbags', x: 2.3, z: -13.2 }, { kind: 'crate', x: 4.3, z: -13 }, { kind: 'plate', x: -0.4, z: -15.2 }, { kind: 'airunit', x: -3.6, z: -16 }],
         barrels: [{ x: 1.1, z: -12.4 }, { x: -4.6, z: -12.6 }],
     },
     harbor: {
-        trophies: 30,
-        walls: [{ name: 'tall_r', x: 2.9, z: -12.9, w: 2.2, h: 2.3 }, { name: 'low_l', x: -2.6, z: -13.2, w: 2.8, h: 1.4 }],
-        props: [{ kind: 'crate', x: 0.2, z: -12.8 }, { kind: 'crate', x: -4.6, z: -12.4 }, { kind: 'bunker', x: 0.7, z: -15.3 }],
+        trophies: 15,
+        walls: [{ name: 'tall_r', x: 2.9, z: -12.9, w: 2.2, h: 2.3 }, { name: 'low_l', x: -2.6, z: -13.2, w: 2.8, h: 1.4 }, { name: 'mid_b', x: -3.2, z: -16, w: 2, h: 1.7 }],
+        props: [{ kind: 'crate', x: 0.2, z: -12.8 }, { kind: 'crate', x: -4.6, z: -12.4 }, { kind: 'bunker', x: 0.7, z: -15.3 }, { kind: 'barrier', x: 3.7, z: -15.7 }],
         barrels: [{ x: 1.4, z: -12.2 }, { x: 4.6, z: -12.4 }],
     },
+    farm: {
+        trophies: 45,
+        walls: [{ name: 'tall_l', x: -3.2, z: -12.6, w: 2.2, h: 2.2 }, { name: 'mid_r', x: 2.6, z: -13.4, w: 2.2, h: 1.6 }, { name: 'low_c', x: -0.6, z: -15.8, w: 2.2, h: 1.4 }],
+        props: [{ kind: 'hay', x: -0.4, z: -12.8 }, { kind: 'hay', x: 4.2, z: -12.1 }, { kind: 'logs', x: 2.6, z: -16.2 }, { kind: 'cart', x: -3.8, z: -15.3 }],
+        barrels: [{ x: 1, z: -12.2 }, { x: 4.6, z: -14.6 }],
+    },
     desert: {
-        trophies: 100,
-        walls: [{ name: 'mid_l', x: -3.4, z: -12.7, w: 2, h: 1.9 }, { name: 'mid_r', x: 1.2, z: -13.1, w: 2.4, h: 1.5 }],
-        props: [{ kind: 'sandbags', x: -1.2, z: -14.8 }, { kind: 'sandbags', x: 3.9, z: -12.6 }, { kind: 'bunker', x: 3.4, z: -15.4 }],
+        trophies: 80,
+        walls: [{ name: 'mid_l', x: -3.4, z: -12.7, w: 2, h: 1.9 }, { name: 'mid_r', x: 1.2, z: -13.1, w: 2.4, h: 1.5 }, { name: 'mid_b', x: 0.7, z: -16.5, w: 2, h: 1.7 }],
+        props: [{ kind: 'sandbags', x: -1.2, z: -14.8 }, { kind: 'sandbags', x: 3.9, z: -12.6 }, { kind: 'bunker', x: 3.4, z: -15.4 }, { kind: 'stone', x: -3.1, z: -16.5 }],
         barrels: [{ x: -1.4, z: -12.4 }, { x: -4.6, z: -14.8 }],
     },
+    castle: {
+        trophies: 120,
+        walls: [{ name: 'tall_c', x: 0.4, z: -12.8, w: 2.2, h: 2.3 }, { name: 'mid_l', x: -3.4, z: -13.6, w: 2, h: 1.7 }, { name: 'mid_r', x: 3.4, z: -15.2, w: 2, h: 1.8 }],
+        props: [{ kind: 'stone', x: 3.2, z: -12.5 }, { kind: 'stone', x: -1.2, z: -15.6 }, { kind: 'logs', x: -3.9, z: -16.4 }, { kind: 'plate', x: 1.1, z: -16.4 }],
+        barrels: [{ x: -1.4, z: -12.2 }, { x: 4.7, z: -13.6 }],
+    },
     snow: {
-        trophies: 220,
-        walls: [{ name: 'tall_c', x: 0, z: -13.2, w: 2.2, h: 2.3 }, { name: 'low_l', x: -3.5, z: -12.4, w: 2, h: 1.4 }],
-        props: [{ kind: 'crate', x: 3.2, z: -12.6 }, { kind: 'crate', x: 4.4, z: -14.8 }, { kind: 'plate', x: -2.6, z: -15.3 }],
+        trophies: 165,
+        walls: [{ name: 'tall_c', x: 0, z: -13.2, w: 2.2, h: 2.3 }, { name: 'low_l', x: -3.5, z: -12.4, w: 2, h: 1.4 }, { name: 'mid_b', x: 1.7, z: -15.9, w: 2, h: 1.7 }],
+        props: [{ kind: 'crate', x: 3.2, z: -12.6 }, { kind: 'crate', x: 4.4, z: -14.8 }, { kind: 'plate', x: -2.6, z: -15.3 }, { kind: 'logs', x: -3.9, z: -16.7 }],
         barrels: [{ x: 1.9, z: -12.9 }, { x: -4.7, z: -14 }],
     },
+    train: {
+        trophies: 215,
+        walls: [{ name: 'mid_l', x: -2.8, z: -12.4, w: 2.4, h: 1.8 }, { name: 'tall_r', x: 3.2, z: -13.8, w: 2, h: 2.3 }, { name: 'low_c', x: 0.4, z: -16.2, w: 2.4, h: 1.4 }],
+        props: [{ kind: 'cart', x: 0.3, z: -13 }, { kind: 'tires', x: 4.2, z: -12.1 }, { kind: 'barrier', x: -3.6, z: -15.3 }, { kind: 'crate', x: 3.5, z: -16.3 }],
+        barrels: [{ x: -1.1, z: -12.7 }, { x: -4.6, z: -13.7 }],
+    },
     jungle: {
-        trophies: 400,
-        walls: [{ name: 'mid_l', x: -2.2, z: -12.4, w: 1.8, h: 1.7 }, { name: 'tall_r', x: 3.4, z: -13.4, w: 2, h: 2.3 }],
-        props: [{ kind: 'sandbags', x: 0.6, z: -12.9 }, { kind: 'crate', x: -4.3, z: -13.4 }, { kind: 'bunker', x: 0.2, z: -15.6 }],
+        trophies: 270,
+        walls: [{ name: 'mid_l', x: -2.2, z: -12.4, w: 1.8, h: 1.7 }, { name: 'tall_r', x: 3.4, z: -13.4, w: 2, h: 2.3 }, { name: 'mid_b', x: -2.6, z: -16, w: 2, h: 1.7 }],
+        props: [{ kind: 'sandbags', x: 0.6, z: -12.9 }, { kind: 'crate', x: -4.3, z: -13.4 }, { kind: 'bunker', x: 0.2, z: -15.6 }, { kind: 'stone', x: 2.9, z: -16.3 }],
         barrels: [{ x: -0.8, z: -12.2 }, { x: 4.7, z: -12.5 }],
     },
+    forge: {
+        trophies: 330,
+        walls: [{ name: 'tall_l', x: -2, z: -13.2, w: 2.2, h: 2.3 }, { name: 'mid_r', x: 2.4, z: -12.5, w: 2, h: 1.7 }, { name: 'mid_b', x: 0.8, z: -15.8, w: 2.2, h: 1.7 }],
+        props: [{ kind: 'barrier', x: -4, z: -12.1 }, { kind: 'cart', x: 4.1, z: -14.6 }, { kind: 'bunker', x: -2.8, z: -16 }, { kind: 'tires', x: 3.6, z: -16.7 }],
+        barrels: [{ x: 0.4, z: -12.3 }, { x: -4.6, z: -14.4 }],
+    },
     neon: {
-        trophies: 650,
-        walls: [{ name: 'mid_l', x: -1.7, z: -12.6, w: 1.8, h: 2 }, { name: 'mid_r', x: 1.9, z: -13, w: 1.8, h: 1.6 }],
-        props: [{ kind: 'airunit', x: 4.1, z: -12.8 }, { kind: 'barrier', x: -4.2, z: -13.6 }, { kind: 'plate', x: 0.2, z: -15.2 }],
-        barrels: [{ x: 0.1, z: -12.1 }, { x: -2.9, z: -14.4 }],
+        trophies: 400,
+        walls: [{ name: 'mid_l', x: -1.7, z: -12.6, w: 1.8, h: 2 }, { name: 'mid_r', x: 1.9, z: -13, w: 1.8, h: 1.6 }, { name: 'tall_b', x: 2.7, z: -16, w: 1.8, h: 2.2 }],
+        props: [{ kind: 'airunit', x: 4.1, z: -12.8 }, { kind: 'barrier', x: -4, z: -13.6 }, { kind: 'plate', x: 0.2, z: -15.2 }, { kind: 'tires', x: -2, z: -16.7 }],
+        barrels: [{ x: -3.1, z: -12.2 }, { x: -2.9, z: -14.6 }],
+    },
+    fair: {
+        trophies: 480,
+        walls: [{ name: 'mid_l', x: -3.2, z: -12.8, w: 2, h: 1.8 }, { name: 'tall_c', x: 0.2, z: -13.6, w: 2, h: 2.2 }, { name: 'low_r', x: 3.4, z: -12.7, w: 2.2, h: 1.4 }],
+        props: [{ kind: 'booth', x: -1.6, z: -16 }, { kind: 'booth', x: 3.4, z: -15.6 }, { kind: 'crate', x: -4.2, z: -15.2 }, { kind: 'tires', x: 1, z: -16.7 }],
+        barrels: [{ x: 1.7, z: -12.1 }, { x: -1.4, z: -12.2 }],
+    },
+    luna: {
+        trophies: 580,
+        walls: [{ name: 'mid_l', x: -2.6, z: -12.9, w: 2.2, h: 1.8 }, { name: 'tall_r', x: 2.6, z: -12.7, w: 2, h: 2.3 }, { name: 'mid_b', x: 0, z: -15.7, w: 2, h: 1.7 }],
+        props: [{ kind: 'pod', x: 0, z: -12.9 }, { kind: 'pod', x: -3.9, z: -15.6 }, { kind: 'plate', x: 2.8, z: -15.6 }, { kind: 'airunit', x: 4.2, z: -14.4 }],
+        barrels: [{ x: 1.2, z: -12.1 }, { x: -4.5, z: -12.5 }],
     },
 };
 
@@ -61,7 +97,7 @@ function arenaWalls(arenaId: string): WallSpec[] {
         for (let side = 0; side < 2; side++) {
             out.push({
                 wallId: 'w' + side + '_' + src[i].name, side: side, x: mirror(src[i].x, side), z: mirror(src[i].z, side), yaw: side * 180,
-                width: src[i].w, height: src[i].h, thickness: 0.3, cellCm: 10,
+                width: src[i].w, height: src[i].h, thickness: 0.3, cellCm: 10, hp: WALL_HITS, maxHp: WALL_HITS,
             });
         }
     }
@@ -83,7 +119,7 @@ function arenaProps(arenaId: string): PropState[] {
     const src = ARENAS[arenaId].props;
     for (let side = 0; side < 2; side++) {
         for (let i = 0; i < src.length; i++) {
-            const hp = PROP_KINDS[src[i].kind].hp;
+            const hp = PROP_KINDS[src[i].kind].hits;
             out.push({
                 propId: 'p' + side + '_' + i, kind: src[i].kind, side: side, x: mirror(src[i].x, side), z: mirror(src[i].z, side), yaw: side * 180,
                 hp: hp, maxHp: hp, broken: false,
@@ -106,7 +142,7 @@ function resolveMove(side: number, x: number, z: number, walls: WallSpec[], prop
     z = s * clamp(z * s, near, far);
     const boxes: { x: number, z: number, hx: number, hz: number }[] = [];
     const add = function (cx: number, cz: number, hx: number, hz: number) { boxes.push({ x: cx, z: cz, hx: hx + PLAYER_RADIUS, hz: hz + PLAYER_RADIUS }); };
-    for (let i = 0; i < walls.length; i++) if (walls[i].side === side) add(walls[i].x, walls[i].z, walls[i].width * 0.5, walls[i].thickness * 0.5);
+    for (let i = 0; i < walls.length; i++) if (walls[i].side === side && walls[i].hp > 0) add(walls[i].x, walls[i].z, walls[i].width * 0.5, walls[i].thickness * 0.5);
     for (let i = 0; i < props.length; i++) if (props[i].side === side && !props[i].broken) add(props[i].x, props[i].z, PROP_KINDS[props[i].kind].width * 0.5, PROP_KINDS[props[i].kind].depth * 0.5);
     for (let i = 0; i < barrels.length; i++) if (!barrels[i].exploded && barrels[i].z * s > 0) add(barrels[i].x, barrels[i].z, 0.3, 0.3);
     const free = function (px: number, pz: number) {

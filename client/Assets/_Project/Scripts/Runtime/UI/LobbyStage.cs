@@ -68,7 +68,7 @@ namespace SniperDuel.UI
                 // Portrait screens: the hero stands in the free area between the panels of each page.
                 case Shot.Heroes: cam.Frame(Spot + new Vector3(0f, 1.25f, -5.4f), Spot + new Vector3(0f, 0.02f, 0f), 40f); break;
                 case Shot.Rifle: cam.Frame(Spot + new Vector3(0f, 1.5f, -3.3f), Spot + new Vector3(0f, 0.78f, 0f), 40f); break;
-                case Shot.Podium: cam.Frame(Spot + new Vector3(0.35f, 1.1f, -5.6f), Spot + new Vector3(0f, 0.72f, 0f), 42f); break;
+                case Shot.Podium: cam.Frame(Spot + new Vector3(0.3f, 1.2f, -6.1f), Spot + new Vector3(0f, 0.92f, 0f), 45f); break;
                 default: cam.Frame(Spot + new Vector3(-0.3f, 1.3f, -4.9f), Spot + new Vector3(0f, 0.68f, 0f), 40f); break;
             }
             if (hero != null) hero.gameObject.SetActive(s != Shot.Rifle);
@@ -132,7 +132,8 @@ namespace SniperDuel.UI
             idleTimer -= Time.deltaTime;
             if (idleTimer > 0f || hero.Busy) return;
             idleTimer = Random.Range(8f, 14f);
-            hero.PlayOnce(Random.value < 0.55f ? "Idle_LookAround" : Random.value < 0.5f ? "Emote_Wave" : "Emote_ThumbsUp", 0.3f);
+            // Both hands stay on the rifle: looking around, or lifting it for a closer look.
+            hero.PlayOnce(Random.value < 0.6f ? "Idle_LookAround" : "Lobby_Inspect", 0.35f);
         }
     }
 }

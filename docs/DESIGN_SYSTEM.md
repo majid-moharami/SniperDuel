@@ -6,13 +6,14 @@ One kit for every screen: `Scripts/Runtime/UI/UIFactory.cs`. Build screens only 
 1. **One obvious next step.** Each screen has a single yellow button. If two things are yellow, one of them is wrong.
 2. **Colour means something.** The same colour has the same job on every screen.
 3. **Pressable things look pressable.** Dark outline, a thicker lip at the bottom, and they sink when touched.
-4. **Pictures before words.** Show the hero, rifle, outfit or map itself. Icons are large and outlined, so they read on any background.
-5. **Thumbs decide the layout.** In a duel the left thumb moves, the right thumb acts, and nothing covers the hero or the target.
+4. **One light.** Every shape is lit from above: bright rim, body that darkens downwards, dark lip. Never add a flat coloured box.
+5. **Pictures before words.** Show the hero, rifle, outfit or map itself. Icons are large and outlined, so they read on any background.
+6. **Thumbs decide the layout.** In a duel the right thumb moves or fires, the left thumb changes stance and uses gadgets, and nothing covers the hero or the target.
 
 ## Colour
 | Token | Hex | Job |
 |---|---|---|
-| `Accent` | FFB81C | the main action, and the card that is in use |
+| `Accent` | FFC629 | the main action, and the card that is in use |
 | `Sky` | 2FA0FF | choices, tabs, second actions |
 | `Friendly` | 43CF56 | buying, upgrading, own health, "you have this" |
 | `Danger` | red | leaving, FIRE, the rival, being hurt |
@@ -31,7 +32,7 @@ Tiers (`UIFactory.Tier`): starter grey, common blue, rare green, epic purple, le
 `Button` (label, optional icon), `RoundButton` (icon), `CardButton` (a card that can be pressed), `Card`, `Pill`, `Ribbon` (announcements), `Window` (clipped picture), `Tabs`, `Meter`, `Slider`, `InputField`, `ScrollGrid`, `Badge` (something waits here), `Amount` (icon and number), `Money`. `AvatarView` and `PlayerCard` show a player with picture and frame wherever players appear.
 
 ## Layout
-The canvas is 1080 wide with 28 px side margins (`Edge`) and 14 px gaps (`Gap`), inside the safe area. Place things in pixels with `Top`, `Bottom`, `Inset` and `Box`. Touch targets are at least 90 px.
+The canvas is 1080 wide with 28 px side margins (`Edge`) and 14 px gaps (`Gap`), inside the safe area. Place things in pixels with `Top`, `Bottom`, `Inset` and `Box`. Touch targets are at least 90 px. Cards in one row have the same height and, when they do the same job, the same width. Pages that hide the 3D scene use `Backdrop` (scope-mark wallpaper with a soft light) and fill tall phones by growing their rows.
 
 ## Motion
 `Reveal` lets cards rise in, one after another. `PressScale` sinks buttons. Ribbons unroll. Menu motion runs in real time and stays under half a second.
@@ -39,8 +40,8 @@ The canvas is 1080 wide with 28 px side margins (`Edge`) and 14 px gaps (`Gap`),
 ## Duel controls
 | Hiding | Shooting |
 |---|---|
-| Left: stick, free in all directions | Anywhere: drag to aim |
-| Right edge: STAND, CROUCH, PRONE | Right: FIRE, the largest button |
+| Right: stick. Dragging anywhere on free screen moves too | Anywhere: drag to aim |
+| Left edge: STAND, CROUCH, PRONE | Right: FIRE, the largest button |
 | Beside them: medkit, smoke | Around it: ZOOM, grenade |
 | | Left: bullets left this turn |
 

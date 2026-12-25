@@ -26,7 +26,7 @@ namespace SniperDuel.UI
         public static readonly Color Well = new Color(0.03f, 0.06f, 0.13f, 0.62f);
         public static readonly Color Slate = Hex("6C82A8");
         // Meaning.
-        public static readonly Color Accent = Hex("FFB81C");
+        public static readonly Color Accent = Hex("FFC629");
         public static readonly Color Sky = Hex("2FA0FF");
         public static readonly Color Friendly = Hex("43CF56");
         public static readonly Color Danger = Hex("FF4B4B");
@@ -232,10 +232,15 @@ namespace SniperDuel.UI
         public static Image Backdrop(Transform parent, Color top, Color bottom)
         {
             var back = Gradient(Image("Backdrop", parent, Color.white, true), top, bottom);
-            var lines = Image("Stripes", back.transform, new Color(1f, 1f, 1f, 0.025f));
-            lines.sprite = Sprite("stripes");
+            var lines = Image("Marks", back.transform, new Color(1f, 1f, 1f, 0.045f));
+            lines.sprite = Sprite("marks");
             lines.type = UnityEngine.UI.Image.Type.Tiled;
-            lines.pixelsPerUnitMultiplier = 0.5f;
+            lines.pixelsPerUnitMultiplier = 0.55f;
+            // A soft light behind the content and darker corners give the flat colour some depth.
+            var light = Image("Light", back.transform, new Color(0.45f, 0.75f, 1f, 0.34f)).Box(0.5f, 0.78f, 0f, 0f, 1900f, 1700f);
+            light.sprite = Sprite("glow");
+            var rim = Image("Rim", back.transform, Alpha(Ink, 0.5f)).Inset(-60f, -60f, -60f, -60f);
+            rim.sprite = Sprite("edge");
             return back;
         }
 

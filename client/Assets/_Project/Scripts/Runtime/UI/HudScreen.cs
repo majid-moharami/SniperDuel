@@ -23,7 +23,7 @@ namespace SniperDuel.UI
         static readonly string[] StanceIds = { Stances.Standing, Stances.Crouching, Stances.Prone };
         /// <summary>The local player's profile, for their own picture.</summary>
         public ProfileData Profile { get; set; }
-        Image danger, ping;
+        Image danger;
         float dangerAlpha;
 
         sealed class Side
@@ -50,6 +50,31 @@ namespace SniperDuel.UI
         float bannerUntil, bannerFrom, popupUntil, markerUntil, hurtAlpha;
         int lastTick = -1, rackSize = -1;
 
+        CanvasGroup controls;
+        GameObject cinema;
+        Text title, titleSub;
+        float titleFrom = -9f;
+        bool scopeBefore;
+
+        /// <summary>Clears the screen for a directed moment: only black bars and the title.</summary>
+        public void SetCinema(bool on)
+        {
+            controls.alpha = on ? 0f : 1f;
+            controls.blocksRaycasts = !on;
+            cinema.SetActive(on);
+            title.text = titleSub.text = "";
+            titleFrom = -9f;
+            if (on) { scopeBefore = scope.activeSelf; scope.SetActive(false); }
+            else if (scopeBefore) scope.SetActive(true);
+        }
+
+        public void ShowTitle(string text, int damage)
+        {
+            title.text = text;
+            titleSub.text = "-" + damage;
+            titleFrom = Time.unscaledTime;
+        }
+
         public static HudScreen Create(Transform parent, GameContent content)
         {
             var canvas = UIFactory.Canvas("HUD", 20, parent);
@@ -67,14 +92,23 @@ namespace SniperDuel.UI
             BuildScope(canvas);
             hurt = UIFactory.Image("Hurt", canvas, new Color(0.9f, 0.05f, 0.05f, 0f)).Inset(-20f, -20f, -20f, -20f);
             hurt.sprite = UIFactory.Sprite("edge");
-            ping = UIFactory.Image("Ping", canvas, UIFactory.Accent);
-            ping.sprite = UIFactory.Sprite("ping_ring");
-            ping.enabled = false;
             hitMarker = UIFactory.Stretch("HitMarker", canvas).gameObject.AddComponent<RawImage>().Box(0.5f, 0.5f, 0f, 0f, 170f, 170f);
             hitMarker.raycastTarget = false;
             hitMarker.enabled = false;
 
             var root = UIFactory.SafeArea(canvas);
+            controls = root.gameObject.AddComponent<CanvasGroup>();
+            cinema = UIFactory.Stretch("Cinema", canvas).gameObject;
+            foreach (bool top in new[] { true, false })
+            {
+                var bar = UIFactory.Image("Bar", cinema.transform, Color.black);
+                if (top) bar.At(0f, 0.86f, 1f, 1f); else bar.At(0f, 0f, 1f, 0.14f);
+            }
+            title = UIFactory.Text("Title", cinema.transform, "", 168).Fit(60).At(0.04f, 0.18f, 0.96f, 0.29f);
+            titleSub = UIFactory.Text("Damage", cinema.transform, "", 88, TextAnchor.MiddleCenter, UIFactory.Gold).At(0.1f, 0.145f, 0.9f, 0.19f);
+            cinema.SetActive(false);
+            // Defender: any drag on free screen moves the hero; the ring rests under the right thumb. First, so every button lies above it.
+            stick = VirtualStick.Create("Stick", root, 150f, UIFactory.Accent, new Vector2(-222f, 238f)).Inset(0f, 0f, 0f, 0f);
             mine = MakeSide(root, true);
             enemy = MakeSide(root, false);
             var clock = UIFactory.Card("Clock", root, UIFactory.Night).Box(0.5f, 1f, 0f, -80f, 168f, 132f);
@@ -111,20 +145,19 @@ namespace SniperDuel.UI
             UIFactory.Note("Caption", rack.transform, "BULLETS", 22, TextAnchor.MiddleCenter).Bottom(12f, 28f);
             for (int i = 0; i < bullets.Length; i++) bullets[i] = UIFactory.Icon("icon_bullet", rack.transform, UIFactory.Gold);
 
-            // Defender: move with the left thumb, posture and gadgets with the right.
-            stick = VirtualStick.Create("Stick", root, 140f, UIFactory.Accent).Bottom(0f, 500f, 0f, 0f, 0f, 0.52f);
-            var well = UIFactory.Panel("Postures", root, UIFactory.Alpha(UIFactory.Ink, 0.6f)).Box(1f, 0f, -116f, 246f, 196f, 432f);
+            // Defender: posture and gadgets under the left thumb.
+            var well = UIFactory.Panel("Postures", root, UIFactory.Alpha(UIFactory.Ink, 0.6f)).Box(0f, 0f, 120f, 246f, 184f, 436f);
             postures = well.gameObject;
             string[] icons = { "icon_stand", "icon_crouch", "icon_prone" }, names = { "STAND", "CROUCH", "PRONE" };
             for (int i = 0; i < 3; i++)
             {
                 string id = StanceIds[i];
-                stances[i] = UIFactory.Button(names[i], well.transform, "", UIFactory.Slate, () => StancePressed?.Invoke(id), 30, icons[i]).Top(9f + i * 139f, 136f, 9f, 9f);
-                stances[i].transform.GetChild(0).Inset(20f, 46f, 20f, 10f);
-                UIFactory.Text("Name", stances[i].transform, names[i], 25).Bottom(18f, 34f);
+                stances[i] = UIFactory.Button(names[i], well.transform, "", UIFactory.Slate, () => StancePressed?.Invoke(id), 30, icons[i]).Top(8f + i * 141f, 138f, 8f, 8f);
+                stances[i].transform.GetChild(0).Inset(20f, 50f, 20f, 12f);
+                UIFactory.Text("Name", stances[i].transform, names[i], 26).Bottom(20f, 34f);
             }
-            smoke = MakeGadget(root, "icon_smoke", Gadgets.Smoke, UIFactory.Hex("8F7BE8"), 1f, -302f, 118f, 150f);
-            medkit = MakeGadget(root, "icon_medkit", Gadgets.Medkit, UIFactory.Friendly, 1f, -302f, 288f, 150f);
+            smoke = MakeGadget(root, "icon_smoke", Gadgets.Smoke, UIFactory.Hex("8F7BE8"), 0f, 306f, 107f, 156f);
+            medkit = MakeGadget(root, "icon_medkit", Gadgets.Medkit, UIFactory.Friendly, 0f, 306f, 285f, 156f);
 
             danger = UIFactory.Image("Danger", canvas, new Color(1f, 0.45f, 0.1f, 0f));
             danger.sprite = UIFactory.Sprite("danger_arc");
@@ -317,6 +350,7 @@ namespace SniperDuel.UI
 
         public void ShowHit(bool head)
         {
+            if (cinema.activeSelf) return; // the slow-motion picture needs no marker
             hitMarker.texture = head ? markerHead : markerBody;
             hitMarker.enabled = hitMarker.texture != null;
             markerUntil = Time.time + 0.45f;
@@ -324,17 +358,6 @@ namespace SniperDuel.UI
         }
 
         public void ShowHurt() => hurtAlpha = 0.9f;
-
-        /// <param name="at">Viewport position.</param>
-        /// <param name="size">Diameter as a share of the screen height.</param>
-        public void SetPing(Vector2 at, float size, float alpha)
-        {
-            ping.enabled = alpha > 0f;
-            if (alpha <= 0f) return;
-            float h = ((RectTransform)transform).rect.height * size * (1f + 0.06f * Mathf.Sin(Time.time * 9f));
-            ping.Box(at.x, at.y, 0f, 0f, h, h);
-            ping.color = new Color(UIFactory.Accent.r, UIFactory.Accent.g, UIFactory.Accent.b, alpha * 0.85f);
-        }
 
         /// <summary>Glowing arc towards a danger out of view. 0 = ahead, 90 = to the right, 180 = behind.</summary>
         public void ShowDanger(float angle, float strength)
@@ -347,6 +370,13 @@ namespace SniperDuel.UI
 
         void Update()
         {
+            if (cinema.activeSelf)
+            {
+                // Lands big and settles.
+                float t = Mathf.Clamp01((Time.unscaledTime - titleFrom) / 0.16f);
+                title.transform.localScale = Vector3.one * Mathf.Lerp(1.9f, 1f, 1f - (1f - t) * (1f - t));
+                title.color = UIFactory.Alpha(Color.white, t);
+            }
             float now = Time.time, dt = Time.deltaTime;
             if (bannerUntil > 0f && now > bannerUntil) { bannerPanel.gameObject.SetActive(false); bannerUntil = 0f; }
             if (bannerUntil > 0f) // unrolls, then shrinks away

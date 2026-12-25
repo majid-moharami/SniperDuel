@@ -56,7 +56,7 @@ function botCoverSpots(state: DuelState, side: number): BotSpot[] {
     const spots: BotSpot[] = [];
     for (let i = 0; i < state.walls.length; i++) {
         const w = state.walls[i];
-        if (w.side !== side) continue;
+        if (w.side !== side || w.hp <= 0) continue;
         addCoverSpots(spots, side, w.x, w.z, w.width, w.height, w.thickness);
     }
     for (let i = 0; i < state.props.length; i++) {

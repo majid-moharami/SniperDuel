@@ -14,6 +14,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: SniperDuel.Runtime::SniperDuel.Content.WeaponDefinition
   id: rifle_breaker
   displayName: Breaker
-  description: Heavy rounds tear big holes in cover.
+  description: Heavy rounds. Brings any wall down in two hits.
   fireSound: shot_breaker
   tracerColor: {r: 1, g: 0.5, b: 0.2, a: 1}

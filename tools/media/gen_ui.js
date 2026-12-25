@@ -256,29 +256,31 @@ const roundBox = (x, y, x0, y0, x1, y1, r) => {
   return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
 };
 
-// Button: dark outline, bright rim on top, a thick lip at the bottom that reads as height.
+// Everything is lit from above: a bright rim, a body that falls off smoothly, a darker lip that reads as height.
+const ease = (t) => { t = clamp(t); return t * t * (3 - 2 * t); };
 shaded('btn', 128, 128, (x, y) => {
-  if (roundBox(x, y, 1, 1, 127, 127, 32) > 0) return [0, 0];
-  if (roundBox(x, y, 6, 6, 122, 122, 27) > 0) return [-1, 1];
-  if (roundBox(x, y, 6, 6, 122, 110, 25) > 0) return [0.58, 1];
-  if (roundBox(x, y, 6, 10, 122, 114, 25) > 0) return [1, 1];
-  return [0.9 - 0.1 * clamp((y - 40) / 48), 1];
+  if (roundBox(x, y, 1, 1, 127, 127, 34) > 0) return [0, 0];
+  if (roundBox(x, y, 5, 5, 123, 123, 30) > 0) return [-1, 1];
+  if (roundBox(x, y, 5, 5, 123, 111, 29) > 0) return [0.5, 1];
+  if (roundBox(x, y, 5, 9, 123, 170, 29) > 0) return [1, 1];                       // rim light
+  const inner = roundBox(x, y, 5, 5, 123, 111, 29);
+  return [0.95 - 0.19 * ease((y - 34) / 60) + (inner > -3.4 ? 0.07 * ease((y - 74) / 24) : 0), 1]; // body, with light bouncing back from the lip
 });
-// Card: same outline, almost flat.
 shaded('card', 128, 128, (x, y) => {
-  if (roundBox(x, y, 1, 1, 127, 127, 30) > 0) return [0, 0];
-  if (roundBox(x, y, 5, 5, 123, 123, 26) > 0) return [-1, 1];
-  if (roundBox(x, y, 5, 5, 123, 117, 25) > 0) return [0.72, 1];
-  if (roundBox(x, y, 5, 8, 123, 126, 25) > 0) return [1, 1];
-  return [0.9, 1];
+  if (roundBox(x, y, 1, 1, 127, 127, 32) > 0) return [0, 0];
+  if (roundBox(x, y, 4.5, 4.5, 123.5, 123.5, 28.5) > 0) return [-1, 1];
+  if (roundBox(x, y, 4.5, 4.5, 123.5, 118, 28) > 0) return [0.62, 1];
+  if (roundBox(x, y, 4.5, 7, 123.5, 170, 28) > 0) return [1, 1];
+  return [0.93 - 0.15 * ease((y - 36) / 56), 1];
 });
 shaded('btn_round', 256, 256, (x, y) => {
   const d = (cy, r) => Math.hypot(x - 128, y - cy) - r;
   if (d(128, 126) > 0) return [0, 0];
-  if (d(128, 117) > 0) return [-1, 1];
-  if (d(118, 108) > 0 && y > 118) return [0.58, 1];
-  if (d(134, 114) > 0 && y < 134) return [1, 1];
-  return [0.91 - 0.12 * clamp((y - 60) / 140), 1];
+  if (d(128, 118) > 0) return [-1, 1];
+  if (d(119, 109) > 0) return [0.5, 1];
+  if (d(122.5, 105.5) > 0) return [1, 1];
+  const gloss = Math.hypot((x - 128) / 1.25, y - 74) < 58 ? 0.06 * ease((104 - y) / 50) : 0;
+  return [0.94 - 0.2 * ease((y - 50) / 150) + gloss, 1];
 });
 // Hollow frame for profile pictures.
 shaded('frame', 128, 128, (x, y) => {
@@ -295,12 +297,22 @@ shaded('pill_shine', 128, 64, (x, y) => (roundBox(x, y, 0.5, 0.5, 127.5, 63.5, 3
   shaded('ribbon', 256, 96, (x, y) => {
     if (sdPolygon(x, y, outer) > 7) return [0, 0];
     if (sdPolygon(x, y, inner) > 4) return [-1, 1];
-    return [y < 11 ? 1 : y > 82 ? 0.62 : 0.88, 1];
+    return [y < 10 ? 1 : y > 83 ? 0.55 : 0.95 - 0.15 * ease((y - 24) / 50), 1];
   });
 }
 sprite('shadow', 96, 96, (x, y) => { const d = roundBox(x, y, 24, 24, 72, 72, 16); return d < 0 ? 1 : Math.pow(clamp(1 - d / 24), 2); });
 sprite('edge', 256, 256, (x, y) => { const d = Math.max(Math.abs(x - 128), Math.abs(y - 128)) / 128, r = Math.hypot(x - 128, y - 128) / 181; return Math.pow(clamp((0.5 * d + 0.5 * r - 0.45) / 0.55), 1.8); });
 sprite('stripes', 128, 128, (x, y) => { const t = ((x + y) % 64) / 64; return clamp(Math.min(t * 64, (0.5 - t) * 64) + 0.5); });
+// Wallpaper of the menu pages: small scope marks on a slanted grid.
+sprite('marks', 256, 256, (x, y) => {
+  let a = 0;
+  for (const [cx, cy] of [[64, 64], [192, 192]]) {
+    const dx = x - cx, dy = y - cy, r = Math.hypot(dx, dy), near = Math.min(Math.abs(dx), Math.abs(dy));
+    a = Math.max(a, clamp(2.4 - Math.abs(r - 26)), clamp(2.4 - near) * clamp(39 - r) * clamp(r - 13), clamp(3.6 - r));
+  }
+  for (const [cx, cy] of [[192, 64], [64, 192]]) a = Math.max(a, clamp(4 - Math.abs(x - cx) - Math.abs(y - cy)));
+  return a;
+});
 sprite('rays', 512, 512, (x, y) => {
   const dx = x - 256, dy = y - 256, r = Math.hypot(dx, dy), a = ((Math.atan2(dy, dx) / (Math.PI * 2) + 1) * 14) % 1;
   return clamp((0.5 - Math.abs(a - 0.5) - 0.25) * r * 0.45 + 0.5) * clamp((250 - r) / 170) * clamp((r - 10) / 40);
@@ -308,29 +320,26 @@ sprite('rays', 512, 512, (x, y) => {
 shaded('stick_ring', 256, 256, (x, y) => {
   const r = Math.hypot(x - 128, y - 128);
   if (r > 126) return [0, 0];
-  if (r > 119 || (r < 108 && r > 104)) return [-1, 0.75];
-  if (r >= 108) return [1, 0.85];
-  const ax = Math.abs(x - 128), ay = Math.abs(y - 128), far = Math.max(ax, ay), side = Math.min(ax, ay);
-  if (far > 78 && far < 94 && side < (94 - far) * 1.05) return [1, 0.8]; // arrows
-  return [-1, 0.42];
+  if (r > 121 || (r < 114 && r > 110)) return [-1, 0.6];
+  if (r >= 114) return [1, 0.9];
+  const ax = Math.abs(x - 128), ay = Math.abs(y - 128), far = Math.max(ax, ay), side = Math.min(ax, ay), w = far - 84 + side; // chevrons
+  if (far > 74 && far < 101 && side < 15 && w > 8 && w < 15) return [1, 0.85];
+  return [-1, 0.34 + 0.22 * clamp((r - 40) / 70)];
 });
 shaded('stick_knob', 128, 128, (x, y) => {
   const d = (cy, r) => Math.hypot(x - 64, y - cy) - r;
   if (d(64, 63) > 0) return [0, 0];
-  if (d(64, 57) > 0) return [-1, 1];
-  if (d(58, 51) > 0 && y > 58) return [0.6, 1];
-  return [Math.hypot(x - 64, y - 58) < 30 ? 0.82 : 0.94, 1];
+  if (d(64, 58) > 0) return [-1, 1];
+  if (d(59, 53) > 0) return [0.52, 1];
+  if (d(60.5, 51.5) > 0) return [1, 1];
+  const r = Math.hypot(x - 64, y - 58);
+  return [r < 31 ? 0.74 + 0.12 * ease((y - 36) / 44) : 0.96 - 0.12 * ease((y - 30) / 60), 1];
 });
 sprite('danger_arc', 512, 512, (x, y) => {
   const dx = x - 256, dy = 256 - y, r = Math.hypot(dx, dy), a = Math.abs((Math.atan2(dx, dy) * 180) / Math.PI);
   const band = clamp((r - 196) / 6) * clamp((246 - r) / 34), side = clamp((40 - a) / 22);
   return band * side;
 });
-sprite('ping_ring', 256, 256, (x, y) => {
-  const r = Math.hypot(x - 128, y - 128), a = ((Math.atan2(y - 128, x - 128) * 180) / Math.PI + 360) % 90;
-  return Math.max(clamp(3.5 - Math.abs(r - 118) + 0.5) * (a > 18 && a < 72 ? 1 : 0.25), 0.22 * clamp(1 - r / 114));
-});
-
 sprite('panel_round', 96, 96, (x, y) => {
   const qx = Math.abs(x - 48) - 24, qy = Math.abs(y - 48) - 24;
   return 0.5 - (Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 24);

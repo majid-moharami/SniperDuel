@@ -42,7 +42,6 @@ namespace SniperDuel.Protocol
         public const string Barrel = "BARREL";
         public const string Prop = "PROP";       // only inside Pierced: a breakable prop the bullet went through
         public const string Cover = "COVER";     // only inside Pierced: a fallen piece of wall
-        public const string Blocked = "BLOCKED"; // stopped by armoured cover
         public const string Miss = "MISS";
     }
 

@@ -94,6 +94,27 @@ namespace SniperDuel.Tests
         }
 
         [UnityTest]
+        public IEnumerator LeavingDuringASlowMotionHeadShotRestoresNormalSpeed()
+        {
+            var app = GameApp.Instance != null ? GameApp.Instance : new GameObject("GameApp").AddComponent<GameApp>();
+            yield return null;
+            app.StartPractice();
+            yield return null;
+            bool told = false;
+            Vector3 hit = new Vector3(0f, 1.6f, 12f);
+            HeadshotCinema.Play(Object.FindFirstObjectByType<CameraRig>(), null, null, new Vector3(0f, 1.6f, -12f), hit, () => hit, () => told = true, () => told = true);
+            yield return null;
+            Assert.IsTrue(HeadshotCinema.Playing);
+            Assert.Less(Time.timeScale, 0.1f, "time almost stands still");
+            typeof(GameApp).GetMethod("EndMatch", Hidden).Invoke(app, null);
+            yield return null;
+            Assert.IsFalse(HeadshotCinema.Playing);
+            Assert.AreEqual(1f, Time.timeScale, 0.001f);
+            yield return new WaitForSecondsRealtime(1.8f);
+            Assert.IsFalse(told, "a duel that is gone hears nothing");
+        }
+
+        [UnityTest]
         public IEnumerator PracticeMatchRunsWithBot()
         {
             var app = GameApp.Instance != null ? GameApp.Instance : new GameObject("GameApp").AddComponent<GameApp>();

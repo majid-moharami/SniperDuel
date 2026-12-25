@@ -19,7 +19,7 @@ namespace SniperDuel.EditorTools
             bool outfitOrSkin = n.EndsWith("_Outfit_C") || n.EndsWith("_Skin_C");
             var android = t.GetPlatformTextureSettings("Android");
             android.overridden = true;
-            android.maxTextureSize = fx ? 1024 : secondary ? 512 : outfitOrSkin || hair ? 1024 : 512;
+            android.maxTextureSize = fx || secondary || outfitOrSkin || hair ? 1024 : 512;
             android.format = hair ? TextureImporterFormat.ASTC_5x5 : TextureImporterFormat.ASTC_6x6;
             t.SetPlatformTextureSettings(android);
         }

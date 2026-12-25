@@ -97,6 +97,7 @@ namespace SniperDuel.Protocol
         public float Yaw;           // degrees around +Y
         public float Width, Height, Thickness;
         public int CellCm = 10;     // micro-grid cell size in centimetres
+        public int Hp = 3, MaxHp = 3; // hits left; 0 = gone
     }
 
     public sealed class WallImpactMsg
@@ -107,6 +108,7 @@ namespace SniperDuel.Protocol
         public float Radius;        // metres; always decided by the server
         public int Seed;
         public int ImpactIndex;     // index into impactHistory; used to derive chunk ids
+        public bool Shatter;        // the last hit: the whole wall comes down
     }
 
     public sealed class ChunkTransformMsg
@@ -163,10 +165,9 @@ namespace SniperDuel.Protocol
 
     public sealed class ShotFiredMsg
     {
-        public string HitType;      // where it ended: BODY, HEAD, BARREL, BLOCKED or MISS
+        public string HitType;      // where it ended: BODY, HEAD, BARREL or MISS
         public string TargetId;
         public string BarrelId;
-        public string PropId;       // BLOCKED only
         public List<PierceMsg> Pierced;
         public float[] WorldHit;    // [x,y,z]
         public float[] Origin;      // [x,y,z] muzzle
@@ -179,7 +180,6 @@ namespace SniperDuel.Protocol
         public bool Valid;
         public string HitType;
         public string TargetId;
-        public string PropId;
         public int DamageDealt;
         public int RemainingHp;
         public bool IsHeadshot;

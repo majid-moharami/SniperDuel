@@ -5,7 +5,7 @@ const DUEL_CONFIG = {
     maxHp: 100,
     roundPrepSeconds: 3,
     hidingSeconds: 6,
-    aimingSeconds: 12,
+    aimingSeconds: 15,
     resolveMinSeconds: 0.4,      // slower rifles wait longer (cycleSeconds)
     hitPauseSeconds: 1.3,        // a hit ends the turn; this long to see it
     chunkSettleMaxSeconds: 3,
@@ -31,7 +31,8 @@ const DUEL_CONFIG = {
     fragsPerMatch: 1,
     smokesPerMatch: 1,
     medkitsPerMatch: 1,
-    barrelPropDamage: 110,
+    barrelCoverHits: 3,          // hits a barrel deals to cover right next to it, down to 1 at the edge
+    holeGrowth: 0.35,            // every further hit on a wall tears a bigger hole
     barrelDamage: 60,            // at a player's position, falling to 5 at the edge
     barrelHurtRadius: 4.2,       // wider than the radius that breaks walls
     pierceFloor: 0.4,            // a bullet never keeps less than this share of its damage
@@ -39,21 +40,30 @@ const DUEL_CONFIG = {
 };
 
 interface PropKind {
-    hp: number;
+    hits: number;       // bullets it takes; never more than 3
     width: number;
     height: number;
     depth: number;
-    heavy?: boolean;    // armoured: bullets never pass, but enough of them (or a barrel) destroy it
 }
 
 const PROP_KINDS: { [kind: string]: PropKind } = {
-    crate: { hp: 60, width: 1.0, height: 1.0, depth: 1.0 },
-    sandbags: { hp: 120, width: 1.8, height: 1.0, depth: 0.7 },
-    barrier: { hp: 100, width: 1.8, height: 1.0, depth: 0.6 },
-    airunit: { hp: 80, width: 1.4, height: 1.2, depth: 1.0 },
-    plate: { hp: 130, width: 1.3, height: 1.35, depth: 0.3, heavy: true },
-    bunker: { hp: 160, width: 1.6, height: 1.25, depth: 0.7, heavy: true },
+    crate: { hits: 2, width: 1, height: 1, depth: 1 },
+    sandbags: { hits: 3, width: 1.8, height: 1, depth: 0.7 },
+    barrier: { hits: 3, width: 1.8, height: 1, depth: 0.6 },
+    airunit: { hits: 2, width: 1.4, height: 1.2, depth: 1 },
+    plate: { hits: 3, width: 1.3, height: 1.35, depth: 0.3 },
+    bunker: { hits: 3, width: 1.6, height: 1.25, depth: 0.7 },
+    hay: { hits: 2, width: 1.5, height: 1.1, depth: 1.1 },
+    logs: { hits: 3, width: 1.9, height: 1.05, depth: 0.8 },
+    tires: { hits: 2, width: 1.2, height: 1.15, depth: 1.1 },
+    stone: { hits: 3, width: 1.5, height: 1.2, depth: 0.7 },
+    cart: { hits: 3, width: 1.7, height: 1.3, depth: 0.9 },
+    booth: { hits: 2, width: 1.5, height: 1.35, depth: 0.9 },
+    pod: { hits: 3, width: 1.5, height: 1.3, depth: 1 },
 };
+
+/** Every wall falls to its third bullet. */
+const WALL_HITS = 3;
 
 interface WeaponStats {
     id: string;
@@ -66,15 +76,22 @@ interface WeaponStats {
     cycleSeconds: number;   // time between shots
     price: number;
     upgradeBaseCost: number;
+    breach: number;         // how many hits one bullet counts for against cover
 }
 
 const WEAPONS: { [id: string]: WeaponStats } = {
-    rifle_scout: { id: 'rifle_scout', displayName: 'Scout', damage: 40, headshotMultiplier: 2.0, holeRadius: 0.25, shots: 3, pierceKeep: 0.75, cycleSeconds: 0.6, price: 0, upgradeBaseCost: 150 },
-    rifle_viper: { id: 'rifle_viper', displayName: 'Viper', damage: 28, headshotMultiplier: 1.8, holeRadius: 0.18, shots: 5, pierceKeep: 0.65, cycleSeconds: 0.4, price: 700, upgradeBaseCost: 180 },
-    rifle_breaker: { id: 'rifle_breaker', displayName: 'Breaker', damage: 55, headshotMultiplier: 1.6, holeRadius: 0.42, shots: 2, pierceKeep: 0.9, cycleSeconds: 1.1, price: 1200, upgradeBaseCost: 250 },
-    rifle_hawk: { id: 'rifle_hawk', displayName: 'Hawk', damage: 36, headshotMultiplier: 2.6, holeRadius: 0.16, shots: 3, pierceKeep: 0.65, cycleSeconds: 0.8, price: 1800, upgradeBaseCost: 300 },
-    rifle_longbow: { id: 'rifle_longbow', displayName: 'Longbow', damage: 48, headshotMultiplier: 2.0, holeRadius: 0.28, shots: 2, pierceKeep: 0.75, cycleSeconds: 0.9, price: 2600, upgradeBaseCost: 350 },
-    rifle_arc: { id: 'rifle_arc', displayName: 'Arc', damage: 45, headshotMultiplier: 1.5, holeRadius: 0.12, shots: 2, pierceKeep: 1, cycleSeconds: 1.2, price: 4000, upgradeBaseCost: 450 },
+    rifle_scout: { id: 'rifle_scout', displayName: 'Scout', damage: 40, headshotMultiplier: 2, holeRadius: 0.25, shots: 3, pierceKeep: 0.75, cycleSeconds: 0.6, price: 0, upgradeBaseCost: 150, breach: 1 },
+    rifle_ranger: { id: 'rifle_ranger', displayName: 'Ranger', damage: 34, headshotMultiplier: 2, holeRadius: 0.22, shots: 4, pierceKeep: 0.7, cycleSeconds: 0.5, price: 400, upgradeBaseCost: 160, breach: 1 },
+    rifle_viper: { id: 'rifle_viper', displayName: 'Viper', damage: 28, headshotMultiplier: 1.8, holeRadius: 0.18, shots: 5, pierceKeep: 0.65, cycleSeconds: 0.4, price: 700, upgradeBaseCost: 180, breach: 1 },
+    rifle_breaker: { id: 'rifle_breaker', displayName: 'Breaker', damage: 55, headshotMultiplier: 1.6, holeRadius: 0.42, shots: 2, pierceKeep: 0.9, cycleSeconds: 1.1, price: 1200, upgradeBaseCost: 250, breach: 2 },
+    rifle_ghost: { id: 'rifle_ghost', displayName: 'Ghost', damage: 33, headshotMultiplier: 2.2, holeRadius: 0.17, shots: 4, pierceKeep: 0.75, cycleSeconds: 0.55, price: 1500, upgradeBaseCost: 270, breach: 1 },
+    rifle_hawk: { id: 'rifle_hawk', displayName: 'Hawk', damage: 36, headshotMultiplier: 2.6, holeRadius: 0.16, shots: 3, pierceKeep: 0.65, cycleSeconds: 0.8, price: 1800, upgradeBaseCost: 300, breach: 1 },
+    rifle_falcon: { id: 'rifle_falcon', displayName: 'Falcon', damage: 31, headshotMultiplier: 2, holeRadius: 0.2, shots: 5, pierceKeep: 0.7, cycleSeconds: 0.42, price: 2200, upgradeBaseCost: 320, breach: 1 },
+    rifle_longbow: { id: 'rifle_longbow', displayName: 'Longbow', damage: 48, headshotMultiplier: 2, holeRadius: 0.28, shots: 2, pierceKeep: 0.75, cycleSeconds: 0.9, price: 2600, upgradeBaseCost: 350, breach: 1 },
+    rifle_titan: { id: 'rifle_titan', displayName: 'Titan', damage: 62, headshotMultiplier: 1.5, holeRadius: 0.5, shots: 2, pierceKeep: 0.85, cycleSeconds: 1.3, price: 3200, upgradeBaseCost: 400, breach: 2 },
+    rifle_arc: { id: 'rifle_arc', displayName: 'Arc', damage: 45, headshotMultiplier: 1.5, holeRadius: 0.12, shots: 2, pierceKeep: 1, cycleSeconds: 1.2, price: 4000, upgradeBaseCost: 450, breach: 1 },
+    rifle_glacier: { id: 'rifle_glacier', displayName: 'Glacier', damage: 40, headshotMultiplier: 2.3, holeRadius: 0.24, shots: 3, pierceKeep: 0.85, cycleSeconds: 0.7, price: 5200, upgradeBaseCost: 500, breach: 1 },
+    rifle_dragon: { id: 'rifle_dragon', displayName: 'Dragon', damage: 36, headshotMultiplier: 2, holeRadius: 0.3, shots: 5, pierceKeep: 0.8, cycleSeconds: 0.5, price: 6500, upgradeBaseCost: 550, breach: 1 },
 };
 
 const DEFAULT_WEAPON_ID = 'rifle_scout';

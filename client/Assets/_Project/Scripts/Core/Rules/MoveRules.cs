@@ -57,7 +57,7 @@ namespace SniperDuel.Rules
             float s = side == 0 ? -1f : 1f;
             boxes ??= new List<Box>();
             boxes.Clear();
-            foreach (var w in walls) if (w.Side == side) boxes.Add(new Box { X = w.X, Z = w.Z, Hx = w.Width * 0.5f + Radius, Hz = w.Thickness * 0.5f + Radius });
+            foreach (var w in walls) if (w.Side == side && w.Hp > 0) boxes.Add(new Box { X = w.X, Z = w.Z, Hx = w.Width * 0.5f + Radius, Hz = w.Thickness * 0.5f + Radius });
             foreach (var p in props)
                 if (p.Side == side && !p.Broken) { var k = ArenaLayouts.PropKinds[p.Kind]; boxes.Add(new Box { X = p.X, Z = p.Z, Hx = k.Width * 0.5f + Radius, Hz = k.Depth * 0.5f + Radius }); }
             foreach (var b in barrels) if (!b.Exploded && b.Z * s > 0f) boxes.Add(new Box { X = b.X, Z = b.Z, Hx = BarrelHalf + Radius, Hz = BarrelHalf + Radius });

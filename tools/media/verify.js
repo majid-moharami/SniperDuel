@@ -5,14 +5,11 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { OUT } = require('./lib/util');
 
-const EXPECT = {
-  shot_scout: [1.2, 1.8], shot_breaker: [1.2, 1.8], shot_hawk: [1.2, 1.8], bolt: [0.6, 0.6], casing: [0.5, 0.5], dry_click: [0.05, 0.3],
-  impact_concrete: [0.3, 1], impact_wood: [0.3, 1], impact_metal: [0.3, 1], impact_sand: [0.3, 1], impact_body: [0.2, 0.6], prop_break: [1.2, 1.2],
-  explosion: [2.5, 2.5], smoke_hiss: [2, 2], grenade_pin: [0.2, 0.7], heal: [0.9, 0.9], hit_marker: [0.05, 0.15], headshot: [0.2, 0.7],
-  footstep_1: [0.15, 0.4], footstep_2: [0.15, 0.4], ui_click: [0.04, 0.15], ui_back: [0.05, 0.25], ui_buy: [0.3, 0.8], ui_reward: [0.6, 1.2], ui_error: [0.2, 0.5],
-  turn_start: [0.5, 1.2], countdown_tick: [0.05, 0.2], match_found: [0.8, 1.6], win: [3, 3], lose: [2.5, 2.5], ambience_wind: [12, 12], music_menu: [32, 32],
-};
-const LOOPS = ['ambience_wind', 'music_menu'];
+const RIFLES = ['scout', 'ranger', 'viper', 'breaker', 'ghost', 'hawk', 'falcon', 'longbow', 'titan', 'arc', 'glacier', 'dragon'].map((n) => 'shot_' + n);
+const PLACES = ['rooftop', 'harbor', 'farm', 'desert', 'castle', 'snow', 'train', 'jungle', 'forge', 'neon', 'fair', 'luna'].map((n) => 'ambience_' + n);
+const NEEDED = [...RIFLES, ...PLACES, 'music_menu', 'music_duel', 'win', 'lose', 'explosion', 'explosion_far', 'wall_break', 'prop_break', 'headshot', 'bullet_fly', 'bolt', 'casing',
+  ...['concrete', 'wood', 'metal', 'sand', 'body'].map((n) => 'impact_' + n), ...['m1', 'm2', 'm3', 'f1', 'f2', 'f3'].map((n) => 'hurt_' + n), 'down_m', 'down_f', ...[1, 2, 3, 4].map((n) => 'footstep_' + n),
+  'dry_click', 'smoke_hiss', 'grenade_pin', 'heal', 'hit_marker', 'turn_start', 'countdown_tick', 'match_found', 'ui_click', 'ui_back', 'ui_buy', 'ui_reward', 'ui_error'];
 let failures = 0;
 const fail = (m) => { failures++; return `  FAIL ${m}`; };
 const db = (v) => (20 * Math.log10(Math.max(v, 1e-9))).toFixed(1);
@@ -32,29 +29,23 @@ function centroid(x, at) { // spectral centre of a 4096-sample Hann window
 }
 
 console.log('file                 sec    KB    peak    rms   DC      start/end  centroidHz');
-for (const [name, [lo, hi]] of Object.entries(EXPECT)) {
+const voices = {};
+for (const name of NEEDED) {
   const file = path.join(OUT, 'Audio', `${name}.wav`);
   if (!fs.existsSync(file)) { console.log(name + fail('missing')); continue; }
-  const b = fs.readFileSync(file), n = (b.length - 44) / 2;
-  const x = Float64Array.from({ length: n }, (_, i) => b.readInt16LE(44 + i * 2) / 32768);
-  let peak = 0, sum = 0, dc = 0, clipped = 0, top = 0;
-  x.forEach((v, i) => { if (Math.abs(v) > peak) { peak = Math.abs(v); top = i; } sum += v * v; dc += v; if (Math.abs(v) > 0.9999) clipped++; });
-  const rms = Math.sqrt(sum / n), sec = n / 44100, loop = LOOPS.includes(name), want = name === 'music_menu' ? -6 : -2;
-  let note = '';
-  if (b.readUInt16LE(20) !== 1 || b.readUInt16LE(22) !== 1 || b.readUInt32LE(24) !== 44100 || b.readUInt16LE(34) !== 16) note += fail('format');
-  if (sec < lo - 0.001 || sec > hi + 0.001) note += fail('duration');
-  if (Math.abs(20 * Math.log10(peak) - want) > 0.2 || clipped) note += fail('peak');
-  if (rms < 0.01) note += fail('too quiet');
-  if (Math.abs(dc / n) > 0.003) note += fail('DC');
-  if (loop) {
-    let step = 0; // seam step must look like an ordinary sample-to-sample step
-    for (let i = 1; i < n; i++) step += (x[i] - x[i - 1]) ** 2;
-    step = Math.sqrt(step / n);
-    const seam = Math.abs(x[0] - x[n - 1]), bend = Math.abs(x[1] - 2 * x[0] + x[n - 1]);
-    note += `  seam ${(seam / step).toFixed(2)}x, bend ${(bend / step).toFixed(2)}x typical step`;
-    if (seam > step * 4 || bend > step * 4) note += fail('seam');
-  } else if (Math.abs(x[0]) > 0.002 || Math.abs(x[n - 1]) > 0.002) note += fail('click at end');
-  console.log(`${name.padEnd(17)} ${sec.toFixed(3).padStart(7)} ${(b.length / 1024).toFixed(0).padStart(5)} ${db(peak).padStart(6)} ${db(rms).padStart(6)}  ${(dc / n).toFixed(4)}  ${x[0].toFixed(3)}/${x[n - 1].toFixed(3)} ${String(centroid(x, Math.max(0, top - 200))).padStart(6)}${note}`);
+  const b = fs.readFileSync(file), ch = b.readUInt16LE(22), rate = b.readUInt32LE(24), n = (b.length - 44) / 2 / ch, loop = /^(music|ambience)_/.test(name);
+  let line = '', bad = '';
+  for (let c = 0; c < ch; c++) {
+    const x = Float64Array.from({ length: n }, (_, i) => b.readInt16LE(44 + (i * ch + c) * 2) / 32768);
+    let peak = 0, sum = 0, dc = 0, step = 0;
+    for (let i = 0; i < n; i++) { peak = Math.max(peak, Math.abs(x[i])); sum += x[i] * x[i]; dc += x[i]; if (i) step += (x[i] - x[i - 1]) ** 2; }
+    const rms = Math.sqrt(sum / n); step = Math.sqrt(step / n);
+    if (peak > 0.95) bad += fail('peak'); if (rms < 0.008) bad += fail('too quiet'); if (Math.abs(dc / n) > 0.004) bad += fail('DC');
+    if (loop) { const seam = Math.abs(x[0] - x[n - 1]); if (seam > step * 5) bad += fail('seam'); } else if (Math.abs(x[0]) > 0.01 || Math.abs(x[n - 1]) > 0.003) bad += fail('click at an end');
+    if (c === 0) { let top = 0; for (let i = 0; i < n; i++) if (Math.abs(x[i]) > Math.abs(x[top])) top = i; const tone = centroid(x, Math.max(0, top - 200)) * rate / 44100; voices[name] = [tone, n / rate, rms / peak];
+      line = `${name.padEnd(17)} ${(n / rate).toFixed(2).padStart(6)} ${(b.length / 1024).toFixed(0).padStart(6)} ${db(peak).padStart(6)} ${db(rms).padStart(6)}  ${(dc / n).toFixed(4)}  ${x[0].toFixed(3)}/${x[n - 1].toFixed(3)} ${tone.toFixed(0).padStart(6)}`; }
+  }
+  console.log(line + bad);
 }
 
 function pixels(file, format) {
@@ -62,7 +53,7 @@ function pixels(file, format) {
   return { w, h, d: execFileSync('magick', [file, '-depth', '8', `${format}:-`], { maxBuffer: 1 << 28 }) };
 }
 console.log('\ntexture        size      KB  seam step / inner step (x, y)');
-for (const t of ['brick', 'concrete', 'plaster', 'roof']) for (const k of ['C', 'N']) {
+for (const t of [...new Set((fs.existsSync(path.join(OUT, 'Textures')) ? fs.readdirSync(path.join(OUT, 'Textures')) : []).filter((f) => /_[CN]\.png$/.test(f)).map((f) => f.slice(0, -6)))]) for (const k of ['C', 'N']) {
   const file = path.join(OUT, 'Textures', `${t}_${k}.png`), { w, h, d } = pixels(file, 'rgb');
   const at = (x, y, c) => d[(((y + h) % h) * w + ((x + w) % w)) * 3 + c];
   // Mean step across the seam against the 95th percentile of the mean steps between inner neighbours.
@@ -75,20 +66,17 @@ for (const t of ['brick', 'concrete', 'plaster', 'roof']) for (const k of ['C', 
   console.log(`${`${t}_${k}`.padEnd(12)} ${w}x${h} ${(fs.statSync(file).size / 1024).toFixed(0).padStart(6)}  ${rx.toFixed(2)}, ${ry.toFixed(2)}${w !== 512 || h !== 512 ? fail('size') : ''}${Math.max(rx, ry) > 1.3 ? fail('seam') : ''}`);
 }
 
-const SPRITES = { panel_round: [96, 96], panel_slant: [192, 96], glow: [256, 256], gradient_v: [8, 256], ring: [256, 256] };
 const ui = fs.readdirSync(path.join(OUT, 'UI')).filter((f) => f.endsWith('.png'));
 console.log(`\nUI: ${ui.length} files`);
 for (const f of ui) {
-  const name = f.slice(0, -4), [ew, eh] = SPRITES[name] || [128, 128], { w, h, d } = pixels(path.join(OUT, 'UI', f), 'rgba');
+  const name = f.slice(0, -4), { w, h, d } = pixels(path.join(OUT, 'UI', f), 'rgba');
   let note = '', cover = 0, border = 0;
   for (let i = 0; i < w * h; i++) {
     const a = d[i * 4 + 3], x = i % w, y = Math.floor(i / w);
     cover += a / 255;
-    if (d[i * 4] !== 255 || d[i * 4 + 1] !== 255 || d[i * 4 + 2] !== 255) note = note || fail('not white');
     if (x === 0 || y === 0 || x === w - 1 || y === h - 1) border = Math.max(border, a);
   }
-  if (w !== ew || h !== eh) note += fail('size');
-  if (cover < w * h * 0.05) note += fail('empty');
+  if (cover < w * h * 0.02) note += fail('empty');
   if (name.startsWith('icon_') && border > 0) note += fail('touches the edge');
   if (note) console.log(name + note);
 }

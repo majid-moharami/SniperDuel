@@ -42,6 +42,8 @@ namespace SniperDuel.Content
         public Material sky;
         public Material wall;
         public Material ground;
+        [Tooltip("Around the playable yard; empty = the same floor everywhere.")]
+        public Material outer;
         public Material building;   // unlike the cover walls, so cover stands out
         public Surface wallSurface;
         public Color sun = Color.white;
@@ -49,6 +51,10 @@ namespace SniperDuel.Content
         public Vector3 sunAngles = new Vector3(48f, -35f, 0f);
         public Color ambientSky, ambientEquator, ambientGround;
         public Color haze;
+        [Tooltip("Film look: exposure in stops, contrast and colour strength in percent, glow of bright things.")]
+        public float exposure = 0.1f, contrast = 10f, saturation = 10f, glow = 0.45f;
+        [Tooltip("The floor mirrors the scene.")]
+        public bool mirror;
     }
 
     /// <summary>
@@ -71,18 +77,22 @@ namespace SniperDuel.Content
         public GameObject barrelBroken;
         public GameObject roofTile, parapet, railing;
         public Material groundMaterial, wallMaterial, chunkMaterial, debrisMaterial, barrelMaterial;
-        public Material buildingMaterial, skylineMaterial, kitMaterial, waterMaterial;
+        public Material buildingMaterial, skylineMaterial, kitMaterial, waterMaterial, lavaMaterial, puddleMaterial;
+        [Tooltip("Draws walls and pack props with bullet holes.")]
+        public Shader coverShader;
         public Shader outfitPaint;
         [Tooltip("Outfit material with glow switched on, so builds keep that shader variant.")]
         public Material outfitGlow;
         public Material fxMaterial;
+        [Tooltip("Soft particles: smoke and steam, floating specks, sparks.")]
+        public Material puffMaterial, moteMaterial, sparkMaterial;
         public Material placeholderMaterial;
 
         [Header("Effects")]
         public List<SurfaceArt> surfaces = new List<SurfaceArt>();
         public GameObject muzzleFlash, tracer, explosion, scorch, fireLoop, smokeCloud, collapseDust, footDust, heal;
         public Texture2D hitMarker, hitMarkerHead;
-        public GameObject casing, fragGrenade, smokeGrenade;
+        public GameObject casing, bullet, fragGrenade, smokeGrenade;
 
         static GameContent cached;
 

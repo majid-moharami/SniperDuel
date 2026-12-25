@@ -377,12 +377,11 @@ function handleShot(state: DuelState, dispatcher: nkruntime.MatchDispatcher, sen
         if (c.kind === HitType.WALL) {
             // Never trust the client's hole size: radius comes from the shooter's weapon + upgrade level.
             const wall = findWall(state, c.id), lh = c.localHit;
-            if (!wall || !lh || !isVec(lh, 2) || lh[0] < -0.2 || lh[0] > wall.width + 0.2 || lh[1] < -0.2 || lh[1] > wall.height + 0.2) continue;
-            broadcast(state, dispatcher, OpCode.WALL_IMPACT, addWallImpact(state, wall, lh[0], lh[1], weaponHoleRadius(weapon, sender.weaponLevel)));
+            if (!wall || wall.hp <= 0 || !lh || !isVec(lh, 2) || lh[0] < -0.2 || lh[0] > wall.width + 0.2 || lh[1] < -0.2 || lh[1] > wall.height + 0.2) continue;
+            broadcast(state, dispatcher, OpCode.WALL_IMPACT, addWallImpact(state, wall, lh[0], lh[1], weaponHoleRadius(weapon, sender.weaponLevel), weapon.breach));
         } else if (c.kind === HitType.PROP) {
             const prop = findProp(state, c.id);
             if (!prop || prop.broken || hitProps.indexOf(prop) >= 0) continue;
-            if (PROP_KINDS[prop.kind].heavy) { result.hitType = HitType.BLOCKED; msg.propId = prop.propId; break; }   // nothing gets through armour
             hitProps.push(prop);
         } else if (c.kind !== HitType.COVER) continue;
         pierced.push({ kind: c.kind, id: c.id, localHit: c.localHit, worldHit: isVec(c.worldHit, 3) ? c.worldHit : undefined });
@@ -404,13 +403,6 @@ function handleShot(state: DuelState, dispatcher: nkruntime.MatchDispatcher, sen
             result.turnOver = true;
             break;
         }
-        case HitType.BLOCKED: {
-            const prop = findProp(state, msg.propId);
-            if (!prop || prop.broken || !PROP_KINDS[prop.kind].heavy) { result.hitType = HitType.MISS; break; }
-            result.propId = prop.propId;
-            hitProps.push(prop);
-            break;
-        }
         case HitType.BARREL: {
             const b = findBarrel(state, msg.barrelId);
             if (!b || b.exploded) { result.hitType = HitType.MISS; break; }
@@ -424,8 +416,7 @@ function handleShot(state: DuelState, dispatcher: nkruntime.MatchDispatcher, sen
     result.shotsLeft = state.shotsLeft;
     result.remainingHp = defender.hp;
     broadcast(state, dispatcher, OpCode.SHOT_RESULT, result);
-    const propDamage = suddenDeathScaled(state, weaponDamage(weapon, sender.weaponLevel));
-    for (let i = 0; i < hitProps.length; i++) damageProp(state, dispatcher, hitProps[i], propDamage);
+    for (let i = 0; i < hitProps.length; i++) damageProp(state, dispatcher, hitProps[i], weapon.breach);
     if (barrel) explode(state, dispatcher, barrel);
 }
 
@@ -547,7 +538,14 @@ function damageProp(state: DuelState, dispatcher: nkruntime.MatchDispatcher, pro
     broadcast(state, dispatcher, OpCode.PROP_STATE, msg);
 }
 
-function addWallImpact(state: DuelState, wall: WallSpec, localX: number, localY: number, radius: number): WallImpactMsg {
+/** Every hit tears a bigger hole than the one before, and the last one brings the whole wall down. */
+function addWallImpact(state: DuelState, wall: WallSpec, localX: number, localY: number, radius: number, hits: number): WallImpactMsg {
+    radius *= 1 + DUEL_CONFIG.holeGrowth * (wall.maxHp - wall.hp);
+    wall.hp = Math.max(0, wall.hp - hits);
+    if (wall.hp === 0) {
+        state.players[state.shooterId!].stats.coverBroken++;
+        if (state.bot && state.defenderId === state.botId) state.bot.relocateAt = state.clock;
+    }
     const impact: WallImpactMsg = {
         wallId: wall.wallId,
         localX: round2(clamp(localX, 0, wall.width)),
@@ -555,9 +553,15 @@ function addWallImpact(state: DuelState, wall: WallSpec, localX: number, localY:
         radius: round2(radius),
         seed: 1 + Math.floor(Math.random() * 2147483646),
         impactIndex: state.impactHistory.length,
+        shatter: wall.hp === 0,
     };
     state.impactHistory.push(impact);
     return impact;
+}
+
+/** Hits a barrel deals to cover: all of them up close, one at the edge of the blast. */
+function blastHits(falloff: number): number {
+    return Math.max(1, Math.round(DUEL_CONFIG.barrelCoverHits * falloff));
 }
 
 function explode(state: DuelState, dispatcher: nkruntime.MatchDispatcher, barrel: BarrelState) {
@@ -572,10 +576,11 @@ function explode(state: DuelState, dispatcher: nkruntime.MatchDispatcher, barrel
     };
     for (let i = 0; i < state.walls.length; i++) {
         const wall = state.walls[i];
+        if (wall.hp <= 0) continue;
         const c = closestPointOnWall(wall, barrel.x, barrel.y, barrel.z);
         if (c.distance > barrel.blastRadius) continue;
         const falloff = 1 - c.distance / barrel.blastRadius;
-        msg.affectedWalls.push(addWallImpact(state, wall, c.localX, c.localY, 0.5 + 0.45 * falloff));
+        msg.affectedWalls.push(addWallImpact(state, wall, c.localX, c.localY, 0.5 + 0.45 * falloff, blastHits(falloff)));
     }
     for (let i = 0; i < state.order.length; i++) {
         const p = state.players[state.order[i]];
@@ -599,8 +604,7 @@ function explode(state: DuelState, dispatcher: nkruntime.MatchDispatcher, barrel
         const dx = prop.x - barrel.x, dz = prop.z - barrel.z;
         const d = Math.sqrt(dx * dx + dz * dz);
         if (d > barrel.blastRadius) continue;
-        const dmg = Math.round(DUEL_CONFIG.barrelPropDamage * (1 - d / barrel.blastRadius));
-        if (dmg > 0) damageProp(state, dispatcher, prop, dmg);
+        damageProp(state, dispatcher, prop, blastHits(1 - d / barrel.blastRadius));
     }
 }
 
