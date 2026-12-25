@@ -81,7 +81,7 @@ namespace SniperDuel.App
         {
             if (name.StartsWith("shot_") || name.StartsWith("explosion") || name == "headshot" || name == "win" || name == "lose") return 3;
             if (name.StartsWith("hurt_") || name.StartsWith("down_") || name.Contains("_break") || name == "bullet_fly") return 2;
-            return name.StartsWith("footstep") || name.StartsWith("brick_") || name.StartsWith("plank_") || name == "casing" ? 0 : 1;
+            return name.StartsWith("footstep") || name.StartsWith("brick_") || name == "casing" ? 0 : 1;
         }
 
         Voice Free(int rank)
@@ -120,13 +120,13 @@ namespace SniperDuel.App
 
         public static void Ui(string name) => Play(name, 0.8f, null, 0f);
 
-        static float nextClatter;
-        /// <summary>A broken piece hits the ground. Many land at once, so only some of them are heard.</summary>
-        public static void Clatter(string kind, int kinds, float force, Vector3 at)
+        static float nextLanding;
+        /// <summary>A piece of wall that broke off lands. Several land together, and one sound is enough for them.</summary>
+        public static void Landing(float force, Vector3 at)
         {
-            if (Time.time < nextClatter && Time.time > nextClatter - 1f) return;
-            nextClatter = Time.time + Random.Range(0.045f, 0.11f);
-            Play(kind + "_" + Random.Range(1, kinds + 1), Mathf.Lerp(0.18f, 0.75f, force), at, 0.14f);
+            if (Time.time < nextLanding && Time.time > nextLanding - 1f) return;
+            nextLanding = Time.time + 0.22f;
+            Play("brick_" + Random.Range(1, 4), Mathf.Lerp(0.15f, 0.6f, force), at, 0.1f);
         }
 
         static int step;

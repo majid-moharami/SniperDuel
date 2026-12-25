@@ -27,8 +27,8 @@ Sound, ambience, music and texture scripts take names to redo only those (`gen_b
   responses (city, valley, close walls), and loud sounds pass a limiter. Loops are seamless; don't use MP3, its padding breaks them.
 - **A shot** is built the way it happens: blast wave, its bounce off the ground, roar of the gas, crack of the bullet, action of
   the rifle, echo of the place. Each rifle sets calibre, crack, brightness, place and handling.
-- **Breaking things** (`lib/debris.js`) are hundreds of separate bodies: each is struck, rings in a dozen unrelated modes that die at
-  once, crunches, bounces and has its own place between the ears. Single `brick_*` and `plank_*` are played when a piece lands.
+- **Breaking things** (`lib/debris.js`) are made of many overlapping crushing contacts of coloured noise, never of ringing sines, which sound like
+  clicking plastic. `verify.js` measures how far a note stands out and fails above 11 dB. `brick_*` is a piece of wall landing.
 - **Textures:** 512x512, tile in both directions. `_C` is sRGB colour. `_N` is a +Y (Unity/OpenGL) normal map.
 - **UI:** `icon_*` are white with a dark outline, `color_*` are full colour, and the
   shapes (`btn`, `card`, `frame`, `pill`, `ribbon`...) are grey-shaded, so tint them. Unity gets the 9-slice borders from

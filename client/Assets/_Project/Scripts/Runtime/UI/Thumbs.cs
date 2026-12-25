@@ -32,7 +32,11 @@ namespace SniperDuel.UI
             public readonly List<RawImage> Waiting = new List<RawImage>();
         }
 
-        readonly Dictionary<string, Texture2D> done = new Dictionary<string, Texture2D>();
+        readonly Dictionary<string, Texture> done = new Dictionary<string, Texture>();
+        /// <summary>For tests: this many copies come back empty, as they did on a Galaxy A54.</summary>
+        public static int Fail;
+        /// <summary>Copying a picture off the graphics card doesn't work here: show the rendered one itself.</summary>
+        public static bool Live { get; set; }
         readonly List<string> order = new List<string>();
         readonly List<Job> jobs = new List<Job>();
         GameContent content;
@@ -165,7 +169,7 @@ namespace SniperDuel.UI
         void Show(RawImage at, string key, int width, int height, Func<bool> setup, Action clean)
         {
             foreach (var j in jobs) j.Waiting.Remove(at);
-            if (done.TryGetValue(key, out var tex) && tex != null)
+            if (done.TryGetValue(key, out var tex) && tex != null && !(tex is RenderTexture kept && !kept.IsCreated()))
             {
                 order.Remove(key);
                 order.Add(key);
@@ -203,7 +207,7 @@ namespace SniperDuel.UI
                     if (model != null) model.gameObject.SetActive(false);
                     continue;
                 }
-                Texture2D tex = null;
+                Texture tex = null;
                 try
                 {
                     if (model != null && !job.Key.StartsWith("outfit/")) model.gameObject.SetActive(false);
@@ -215,21 +219,73 @@ namespace SniperDuel.UI
                 catch (Exception e) { Debug.LogException(e); }
                 jobs.Remove(job);
                 if (tex == null) continue;
+                if (done.TryGetValue(job.Key, out var lost)) Free(lost);
                 done[job.Key] = tex;
+                order.Remove(job.Key);
                 order.Add(job.Key);
                 foreach (var at in job.Waiting) Put(at, tex, true);
                 if (order.Count > Keep)
                 {
-                    if (done.TryGetValue(order[0], out var old)) Destroy(old);
+                    if (done.TryGetValue(order[0], out var old)) Free(old);
                     done.Remove(order[0]);
                     order.RemoveAt(0);
                 }
             }
         }
 
-        Texture2D Photograph(int width, int height)
+        static void Free(Texture t)
         {
-            var rt = RenderTexture.GetTemporary(width, height, 16, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB, 4);
+            if (t is RenderTexture rt) rt.Release();
+            if (t != null) Destroy(t);
+        }
+
+        /// <summary>
+        /// A picture of what stands in the studio, as an ordinary texture. Some phones hand back an empty copy, most of all
+        /// from multisampled targets, so it is rendered twice as large without multisampling, scaled down and checked.
+        /// If it is empty all the same, the rendered picture itself is shown.
+        /// </summary>
+        Texture Photograph(int width, int height)
+        {
+            if (!Live)
+            {
+                var big = RenderTexture.GetTemporary(width * 2, height * 2, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB, 1);
+                big.filterMode = FilterMode.Bilinear;
+                Expose(big);
+                var small = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB, 1);
+                var before = RenderTexture.active;
+                Graphics.Blit(big, small);
+                RenderTexture.active = small;
+                var tex = new Texture2D(width, height, TextureFormat.RGBA32, false, false) { name = "Thumb", wrapMode = TextureWrapMode.Clamp };
+                tex.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+                RenderTexture.active = before;
+                RenderTexture.ReleaseTemporary(big);
+                RenderTexture.ReleaseTemporary(small);
+                if (Fail-- <= 0 && Shows(tex))
+                {
+                    Fail = 0;
+                    tex.Apply(false, SystemInfo.graphicsDeviceType != GraphicsDeviceType.OpenGLES3);
+                    return tex;
+                }
+                Destroy(tex);
+                Live = true;
+                Debug.Log("[SniperDuel] Pictures can't be copied on " + SystemInfo.graphicsDeviceName + " (" + SystemInfo.graphicsDeviceType + "), showing them directly");
+            }
+            var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "Thumb", antiAliasing = 4, wrapMode = TextureWrapMode.Clamp };
+            Expose(rt);
+            return rt;
+        }
+
+        /// <summary>Something solid is in the picture, and not everywhere.</summary>
+        static bool Shows(Texture2D tex)
+        {
+            var px = tex.GetRawTextureData<Color32>();
+            int solid = 0, seen = 0;
+            for (int i = 0; i < px.Length; i += 7) { seen++; if (px[i].a > 200) solid++; }
+            return solid > seen * 0.02f;
+        }
+
+        void Expose(RenderTexture rt)
+        {
             // Same studio light whatever map is behind the menu.
             var sun = RenderSettings.sun != null ? RenderSettings.sun : FindAnyObjectByType<Light>();
             var (angle, power, tint, shadows) = (sun.transform.rotation, sun.intensity, sun.color, sun.shadows);
@@ -256,20 +312,11 @@ namespace SniperDuel.UI
             RenderSettings.ambientEquatorColor = equator;
             RenderSettings.ambientGroundColor = ground;
             RenderSettings.fog = fog;
-            // A copy in ordinary memory: what is left on the graphics card can vanish while the app is in the background.
-            var before = RenderTexture.active;
-            RenderTexture.active = rt;
-            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false, false) { name = "Thumb", wrapMode = TextureWrapMode.Clamp };
-            tex.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
-            tex.Apply(false, SystemInfo.graphicsDeviceType != GraphicsDeviceType.OpenGLES3);
-            RenderTexture.active = before;
-            RenderTexture.ReleaseTemporary(rt);
-            return tex;
         }
 
         void OnDestroy()
         {
-            foreach (var t in done.Values) if (t != null) Destroy(t);
+            foreach (var t in done.Values) Free(t);
         }
     }
 }

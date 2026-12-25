@@ -1,18 +1,16 @@
 'use strict';
-// Things that break and fall, the way it really sounds: not filtered clicks but hundreds of separate bodies. Every one is
-// struck for a fraction of a millisecond, rings in a dozen unrelated modes that die at once (stone, wood) or later
-// (metal), scrapes, bounces lower and sooner each time, and comes from its own place between the ears.
+// Things that break and fall. A stone or brick has no note: it crushes. So every touch is a handful of tiny contacts of
+// coloured noise that are over in a few thousandths of a second, dull and heavy for big pieces. Never build these from
+// ringing sines: players hear a click of plastic at once (feedback of 2026-12-25; verify.js measures it).
 const { clamp, lerp } = require('./util');
-const { SR, TAU, buf, filter, mixInto } = require('./synth');
+const { SR, TAU, buf, filter, mixInto, burst } = require('./synth');
 
-const RATIOS = [1, 1.41, 1.87, 2.13, 2.76, 3.22, 3.95, 4.61, 5.4, 6.62, 7.9, 9.3];
-/** q: how long it rings, hard: brightness of the touch in Hz, grit: share of crunch, unit: note of a body one metre long. */
+/** Bands of noise: [centre Hz, sharpness, decay in seconds, level]. grit: share of crumbs, dull: nothing above this. */
 const STUFF = {
-  brick: { q: 9, hard: 3600, grit: 1.1, unit: 230 },
-  stone: { q: 7, hard: 2600, grit: 1.4, unit: 250 },
-  tile: { q: 24, hard: 7000, grit: 0.6, unit: 300 },
-  metal: { q: 60, hard: 5200, grit: 0.5, unit: 260 },
-  wood: { q: 10, hard: 2100, grit: 0.45, unit: 210 },
+  brick: { bands: [[210, 0.7, 0.020, 1.5], [720, 0.55, 0.0085, 1.1], [2100, 0.5, 0.0035, 0.42]], grit: 0.5, dull: 5200 },
+  stone: { bands: [[150, 0.7, 0.026, 1.8], [520, 0.55, 0.011, 1.1], [1500, 0.5, 0.004, 0.36]], grit: 0.65, dull: 4300 },
+  wood: { bands: [[190, 1.5, 0.026, 1.3], [560, 1.3, 0.013, 1.2], [1650, 0.7, 0.0045, 0.5]], grit: 0.22, dull: 5000 },
+  metal: { bands: [[260, 0.7, 0.03, 0.9], [1100, 0.5, 0.012, 0.7], [3200, 0.5, 0.005, 0.4]], grit: 0.3, dull: 7500, sheet: true },
 };
 
 /** Two ears that take single sounds at a place: pan -1 .. 1, a little later and duller on the far side. */
@@ -23,19 +21,21 @@ function put(ears, x, t, amp, pan) {
   mixInto(ears[1], x, t + Math.max(0, -pan) * 0.0005, amp * Math.sin(a) * 1.3);
 }
 
-/** One touch. size in metres, force 0 .. 1 also makes it brighter. */
+/** One touch. size in metres: big is lower and longer. force 0 .. 1 also makes it brighter. */
 function touch(r, size, force, stuff) {
-  const s = STUFF[stuff], f0 = (s.unit / size) * (0.8 + 0.45 * r()), hard = s.hard * (0.35 + 0.8 * force), out = buf(Math.min(0.35, 0.02 + (s.q * 5) / (Math.PI * f0)));
-  for (const k of RATIOS) {
-    const f = f0 * k * (0.94 + 0.12 * r()); if (f > 15000) break;
-    const tau = Math.max(0.0012, (s.q * (0.7 + 0.6 * r())) / (Math.PI * f)), g = ((0.35 + 0.65 * r()) / (1 + (f / hard) ** 2)) / Math.sqrt(k), ph = r() * TAU, n = Math.min(out.length, Math.round(tau * 6 * SR));
-    for (let i = 0; i < n; i++) { const t = i / SR; out[i] += g * Math.sin(TAU * f * t + ph) * Math.exp(-t / tau) * Math.min(1, i / 9); }
+  const s = STUFF[stuff], low = (0.2 / size) ** 0.45 * (0.85 + 0.3 * r()), slow = (size / 0.2) ** 0.4, span = 0.003 + 0.045 * Math.min(size, 0.6), contacts = 2 + Math.floor(r() * 5);
+  const out = buf(0.05 + span + 0.16 * slow + (s.sheet ? 0.25 : 0));
+  for (let c = 0; c < contacts; c++) { // it never lands on one point only
+    const at = c ? span * r() ** 1.4 : 0, g = c ? 0.25 + 0.5 * r() : 1;
+    for (const [f, q, d, a] of s.bands) burst(out, r, { t: at, attack: 0.0003 + 0.0006 * r(), decay: d * slow * (0.7 + 0.6 * r()), amp: g * a * (f > 1000 ? 0.4 + 0.6 * force : 1), type: 'bp', f: Math.min(9000, f * low * (0.8 + 0.4 * r())), q });
   }
-  // Crunch: the surfaces crush each other in many tiny breaks.
-  const n = Math.round(SR * (0.004 + 0.05 * size) * 5), b = new Float64Array(n), tau = 0.0025 + 0.03 * size; let gate = 1;
-  for (let i = 0; i < n; i++) { if (i % 23 === 0) gate = r() < 0.55 ? 0.15 : 0.5 + r(); b[i] = (r() * 2 - 1) * gate * Math.exp(-i / SR / tau); }
-  mixInto(out, filter(filter(b, 'lp', hard * 1.5), 'hp', Math.min(1500, f0 * 0.6)), 0, s.grit * 1.2);
-  return out;
+  const crumbs = Math.round(26 * s.grit * (0.5 + r())); // it crushes
+  for (let k = 0; k < crumbs; k++) burst(out, r, { t: 0.001 + (span + 0.03 * slow) * r() ** 1.3, decay: 0.0006 + 0.0016 * r(), amp: s.grit * 0.7 * r() ** 1.5, type: 'bp', f: 900 + 3200 * r(), q: 0.6 });
+  if (s.sheet) for (let k = 0; k < 80; k++) { // sheet metal: so many modes that none of them stands out
+    const f = 180 * 40 ** r(), tau = (0.012 + 0.05 * r()) * (500 / (f + 500)) ** 0.35 * slow, ph = r() * TAU, g = 0.05 * (0.3 + r()) * (f > 2500 ? 0.35 : 1), n = Math.min(out.length, Math.round(tau * 6 * SR));
+    for (let i = 0; i < n; i++) out[i] += g * Math.sin((TAU * f * i) / SR + ph) * Math.exp(-i / SR / tau) * Math.min(1, i / 20);
+  }
+  return filter(out, 'lp', s.dull * (0.55 + 0.45 * force), 0.6);
 }
 
 /** Weight arriving on the ground: a short push of low noise, no note. */
@@ -48,12 +48,12 @@ function thud(r, size, low = 95) {
 }
 
 /** A body falls, bounces a few times and lies still. */
-function tumble(ears, r, { t, size, amp, stuff = 'brick', pan = 0, bounces = 3 }) {
+function tumble(ears, r, { t, size, amp, stuff = 'brick', pan = 0, bounces = 2 }) {
   let gap = 0.09 + 0.16 * r(), g = amp;
   for (let k = 0; k <= bounces; k++) {
     put(ears, touch(r, size * (0.85 + 0.3 * r()), clamp(g / amp) * (0.6 + 0.4 * r()), stuff), t, g, pan);
     if (size > 0.13) put(ears, thud(r, size), t, g * Math.min(1.6, size * 4), pan * 0.4);
-    t += gap * (0.8 + 0.4 * r()); gap *= 0.45 + 0.2 * r(); g *= 0.3 + 0.25 * r(); pan += (r() - 0.5) * 0.2;
+    t += gap * (0.8 + 0.4 * r()); gap *= 0.45 + 0.2 * r(); g *= 0.2 + 0.2 * r(); pan += (r() - 0.5) * 0.2;
     if (gap < 0.012) break;
   }
 }

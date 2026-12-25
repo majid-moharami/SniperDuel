@@ -61,7 +61,7 @@ namespace SniperDuel.UI
                 {
                     weapon = id;
                     Refresh();
-                    if (Profile.OwnsWeapon(id) && Profile.WeaponId != id) Run(Meta.Equip(weapon: id), null, "bolt"); // one tap takes it along
+                    if (Profile.OwnsWeapon(id) && Profile.WeaponId != id) Run(Meta.Equip(weapon: id), null, "ui_equip"); // one tap takes it along
                 });
             }
             grid = UIFactory.ScrollGrid("Paints", lists, 3, new Vector2(332f, 226f));
@@ -73,7 +73,7 @@ namespace SniperDuel.UI
                 {
                     skin = id;
                     Refresh();
-                    if (Profile.OwnsSkin(id) && HeroCatalog.SkinOwner(Profile.SkinId, Profile.CharacterId).Id != id) Run(Meta.Equip(skin: id == Profile.CharacterId ? HeroCatalog.OwnSkin : id), null, "bolt");
+                    if (Profile.OwnsSkin(id) && HeroCatalog.SkinOwner(Profile.SkinId, Profile.CharacterId).Id != id) Run(Meta.Equip(skin: id == Profile.CharacterId ? HeroCatalog.OwnSkin : id), null, "ui_equip");
                 });
             }
         }
@@ -117,7 +117,7 @@ namespace SniperDuel.UI
             if (tabs.Current == 1) { ActPaint(); return; }
             var w = WeaponCatalog.Get(weapon);
             if (!Profile.OwnsWeapon(weapon)) Run(BuyAndEquip(), w.DisplayName + " unlocked");
-            else if (Profile.WeaponId != weapon) Run(Meta.Equip(weapon: weapon), w.DisplayName + " equipped", "bolt");
+            else if (Profile.WeaponId != weapon) Run(Meta.Equip(weapon: weapon), w.DisplayName + " equipped", "ui_equip");
             else Run(Meta.UpgradeWeapon(weapon), w.DisplayName + " upgraded");
         }
 
@@ -130,7 +130,7 @@ namespace SniperDuel.UI
         void ActPaint()
         {
             string id = skin, use = id == Profile.CharacterId ? HeroCatalog.OwnSkin : id;
-            if (Profile.OwnsSkin(id)) Run(Meta.Equip(skin: use), "Paint changed", "bolt");
+            if (Profile.OwnsSkin(id)) Run(Meta.Equip(skin: use), "Paint changed", "ui_equip");
             else Run(BuyAndPaint(id, use), HeroCatalog.Get(id).Name + " paint unlocked");
         }
 

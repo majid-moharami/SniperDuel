@@ -71,7 +71,7 @@ namespace SniperDuel.UI
                 case Shot.Chest: Near(1.30f, 3.9f); break;
                 case Shot.Back: Near(1.28f, 3.9f); yaw = 155f; break;
                 case Shot.Feet: Near(0.17f, 2.1f); yaw = -24f; break;
-                case Shot.Rifle: cam.Frame(Spot + new Vector3(0f, 1.5f, -3.3f), Spot + new Vector3(0f, 0.78f, 0f), 40f); break;
+                case Shot.Rifle: cam.Frame(Spot + new Vector3(0f, 1.5f, -3.75f), Spot + new Vector3(0f, 0.63f, 0f), 40f); break;
                 case Shot.Podium: cam.Frame(Spot + new Vector3(0.3f, 1.2f, -6.1f), Spot + new Vector3(0f, 0.92f, 0f), 45f); break;
                 default: cam.Frame(Spot + new Vector3(-0.3f, 1.3f, -4.9f), Spot + new Vector3(0f, 0.68f, 0f), 40f); break;
             }

@@ -178,7 +178,6 @@ namespace SniperDuel.Gameplay
                 float near = Mathf.Clamp01(1.6f - Vector3.Distance(go.transform.position, at));
                 body.linearVelocity = push * (0.5f + near * 1.6f + (float)rng.NextDouble() * 0.5f) + Vector3.up * (0.4f + near * 2f);
                 body.angularVelocity = Random.insideUnitSphere * (1.5f + near * 4f);
-                Clatter.On(go, false);
                 go.AddComponent<Shrinks>().After = 2.8f + (float)rng.NextDouble() * 1.4f;
             }
             Destroy(plain.Material, 7f);

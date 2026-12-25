@@ -47,7 +47,7 @@ Menu **Sniper Duel → Build Android APK** writes `client/Builds/Android/SniperD
 | Suite | Command | Covers |
 |---|---|---|
 | Unity EditMode (56) | Test Runner → EditMode, or `Unity -batchmode -projectPath client -runTests -testPlatform EditMode` | Wall carving determinism, collapse, mesher, match rules, gadgets, props, smoke secrecy, sudden death, movement zone, stances, one hit per turn, outfits and profile items, economy, protocol JSON, bot skill and rivals |
-| Unity PlayMode (10) | Test Runner → PlayMode | Every visible body part can be hit in every stance; bullets pass every kind of cover; hitboxes move with the body; bot bullets follow their laser; chunk falls and settles; a saved outfit is worn again after a restart and never black; practice duel with the bot for 4 rounds; a strong bot beats a weak one in 8 full duels; leaving a duel costs trophies and ends a slow-motion head shot cleanly. `BotDuelTests.MeasureBalance` (run by name) prints bot win rates and pace |
+| Unity PlayMode (11) | Test Runner → PlayMode | Every visible body part can be hit in every stance; bullets pass every kind of cover; hitboxes move with the body; bot bullets follow their laser; chunk falls and settles; a saved outfit is worn again after a restart and never black; every menu card gets a picture; practice duel with the bot for 4 rounds; a strong bot beats a weak one in 8 full duels; leaving a duel costs trophies and ends a slow-motion head shot cleanly. `BotDuelTests.MeasureBalance` (run by name) prints bot win rates and pace |
 | Server (41) | `cd server && npm test` | The same rules online, reconnect and forfeit, bot matches, shop, missions, daily rewards, leaderboards |
 
 ## Repository layout

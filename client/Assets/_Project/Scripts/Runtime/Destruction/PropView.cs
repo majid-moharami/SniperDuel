@@ -133,7 +133,7 @@ namespace SniperDuel.Gameplay
             }, 1f, transform.position);
             Fx.Instance?.Collapse(transform.position);
             Vector3 push = lastHit.sqrMagnitude > 0.01f ? new Vector3(lastHit.x, 0f, lastHit.z).normalized * 2.4f : Vector3.zero;
-            if (art == null || art.broken == null) PropFactory.Wreck(transform, kindId, size, push, GameContent.Load().Kit, Surface);
+            if (art == null || art.broken == null) PropFactory.Wreck(transform, kindId, size, push, GameContent.Load().Kit);
             if (art != null && art.broken != null)
             {
                 var wreck = Instantiate(art.broken, transform);

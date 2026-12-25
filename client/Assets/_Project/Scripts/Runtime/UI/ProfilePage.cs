@@ -170,7 +170,7 @@ namespace SniperDuel.UI
         void Use(string frame = null, string title = null, string banner = null, string avatar = null, string locked = null)
         {
             if (locked != null) { Sfx.Ui("ui_error"); Shell.Toast(locked, true); return; }
-            Run(Meta.SetProfile(frame, title, banner, avatar), "Profile updated", "bolt");
+            Run(Meta.SetProfile(frame, title, banner, avatar), "Profile updated", "ui_equip");
         }
 
         protected override void OnOpen()

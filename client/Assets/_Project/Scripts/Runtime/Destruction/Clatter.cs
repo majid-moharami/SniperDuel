@@ -3,26 +3,20 @@ using UnityEngine;
 
 namespace SniperDuel.Destruction
 {
-    /// <summary>Broken pieces are heard where and when they really land. Louder when fast and heavy; at most three times each.</summary>
+    /// <summary>
+    /// A piece that broke off a standing wall is heard when it lands, once. Pieces of cover that falls as a whole stay
+    /// silent: their landing is already part of that sound.
+    /// </summary>
     public sealed class Clatter : MonoBehaviour
     {
-        string sound;
-        int kinds, left = 3;
-
-        public static void On(GameObject piece, bool wood)
-        {
-            var c = piece.AddComponent<Clatter>();
-            c.sound = wood ? "plank" : "brick";
-            c.kinds = wood ? 3 : 5;
-        }
+        bool heard;
 
         void OnCollisionEnter(Collision hit)
         {
             float speed = hit.relativeVelocity.magnitude;
-            if (left <= 0 || speed < 1.1f) return;
-            left--;
-            float mass = hit.rigidbody == null ? GetComponent<Rigidbody>().mass : Mathf.Min(GetComponent<Rigidbody>().mass, hit.rigidbody.mass);
-            Sfx.Clatter(sound, kinds, Mathf.Clamp01(speed / 7f) * Mathf.Lerp(0.5f, 1f, mass / 20f), transform.position);
+            if (heard || speed < 1.6f) return;
+            heard = true;
+            Sfx.Landing(Mathf.Clamp01(speed / 7f) * Mathf.Lerp(0.5f, 1f, GetComponent<Rigidbody>().mass / 150f), transform.position);
         }
     }
 }

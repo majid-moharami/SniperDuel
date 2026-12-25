@@ -7,6 +7,7 @@ using SniperDuel.Content;
 using SniperDuel.Gameplay;
 using SniperDuel.Meta;
 using SniperDuel.Protocol;
+using SniperDuel.UI;
 using UnityEngine;
 using UnityEngine.TestTools;
 
@@ -116,6 +117,60 @@ namespace SniperDuel.Tests
                 if (go != null) Object.Destroy(go);
                 PlayerPrefs.SetString(ProfileKey, saved);
                 PlayerPrefs.Save();
+            }
+        }
+
+        /// <summary>Menu cards must never stay empty, also on phones that can't copy a picture off the graphics card.</summary>
+        [UnityTest]
+        public IEnumerator EveryKindOfCardGetsAPicture()
+        {
+            var canvas = new GameObject("Canvas", typeof(Canvas));
+            var sun = new GameObject("Sun").AddComponent<Light>();
+            sun.type = LightType.Directional;
+            var thumbs = Thumbs.Create(null, GameContent.Load());
+            UnityEngine.UI.RawImage Card()
+            {
+                var card = new GameObject("Card").AddComponent<UnityEngine.UI.RawImage>();
+                card.transform.SetParent(canvas.transform, false);
+                return card;
+            }
+            try
+            {
+                foreach (bool broken in new[] { false, true })
+                {
+                    Thumbs.Live = false;
+                    Thumbs.Fail = broken ? 1 : 0;
+                    var cards = new[] { Card(), Card(), Card() };
+                    thumbs.Rifle(cards[0], "rifle_scout", broken ? "reef" : "rook", "rook");
+                    thumbs.Gear(cards[1], broken ? "boots_desert" : "head_field");
+                    thumbs.Outfit(cards[2], "rook", broken ? "desert" : "woodland");
+                    for (int i = 0; i < 300 && System.Array.Exists(cards, c => !c.enabled); i++) yield return null;
+                    Assert.AreEqual(broken, Thumbs.Live);
+                    foreach (var c in cards)
+                    {
+                        Assert.IsTrue(c.enabled && c.texture != null, "a picture has arrived");
+                        Assert.AreEqual(broken, c.texture is RenderTexture);
+                        var rt = RenderTexture.GetTemporary(64, 64, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                        Graphics.Blit(c.texture, rt);
+                        RenderTexture.active = rt;
+                        var small = new Texture2D(64, 64, TextureFormat.RGBA32, false);
+                        small.ReadPixels(new Rect(0, 0, 64, 64), 0, 0);
+                        RenderTexture.active = null;
+                        RenderTexture.ReleaseTemporary(rt);
+                        int solid = 0;
+                        foreach (var p in small.GetPixels32()) if (p.a > 200) solid++;
+                        Object.Destroy(small);
+                        Assert.That(solid, Is.InRange(80, 3900), "something stands in front of an empty background");
+                    }
+                }
+            }
+            finally
+            {
+                Thumbs.Live = false;
+                Thumbs.Fail = 0;
+                Object.Destroy(thumbs.gameObject);
+                Object.Destroy(canvas);
+                Object.Destroy(sun.gameObject);
             }
         }
 
