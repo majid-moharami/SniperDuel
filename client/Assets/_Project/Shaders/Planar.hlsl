@@ -18,11 +18,13 @@ half3 GroundMirror(float3 w, float2 bend, float blur, half3 elsewhere) { return 
 half3 WaterMirror(float3 w, float2 bend, float blur, half3 elsewhere) { return MirrorOr(TEXTURE2D_ARGS(_PlanarWater, sampler_trilinear_clamp), _PlanarWaterVP, _PlanarWaterOn, w, bend, blur, elsewhere); }
 
 float hash21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
+// Random numbers on a grid, ready made by NoiseTexture.cs: one look-up instead of four hashes.
+TEXTURE2D(_SdNoise); SAMPLER(sampler_linear_repeat);
 float vnoise(float2 p)
 {
-    float2 i = floor(p), f = frac(p);
+    float2 i = floor(p), f = p - i;
     f = f * f * (3 - 2 * f);
-    return lerp(lerp(hash21(i), hash21(i + float2(1, 0)), f.x), lerp(hash21(i + float2(0, 1)), hash21(i + float2(1, 1)), f.x), f.y);
+    return SAMPLE_TEXTURE2D_LOD(_SdNoise, sampler_linear_repeat, (i + f + 0.5) / 256, 0).r;
 }
 float fbm3(float2 p) { return vnoise(p) * 0.55 + vnoise(p * 2.13 + 7.3) * 0.29 + vnoise(p * 4.41 + 3.1) * 0.16; }
 #endif

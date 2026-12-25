@@ -35,11 +35,12 @@ Shader "SniperDuel/Sky"
             v2f vert (float4 v : POSITION) { v2f o; o.pos = UnityObjectToClipPos(v); o.dir = v.xyz; return o; }
 
             float hash (float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
+            sampler2D _SdNoise; // NoiseTexture.cs
             float noise (float2 p)
             {
-                float2 i = floor(p), f = frac(p);
+                float2 i = floor(p), f = p - i;
                 f = f * f * (3 - 2 * f);
-                return lerp(lerp(hash(i), hash(i + float2(1, 0)), f.x), lerp(hash(i + float2(0, 1)), hash(i + float2(1, 1)), f.x), f.y);
+                return tex2Dlod(_SdNoise, float4((i + f + 0.5) / 256, 0, 0)).r;
             }
             float fbm (float2 p)
             {

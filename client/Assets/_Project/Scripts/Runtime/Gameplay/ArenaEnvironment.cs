@@ -34,7 +34,7 @@ namespace SniperDuel.Gameplay
             env.owned.Add(env.far);
             if (env.look != null)
             {
-                if (env.look.mirror) PlanarReflection.Add(env.transform, "Ground", 0f, 0.5f, false);
+                if (env.look.mirror) PlanarReflection.Add(env.transform, "Ground", 0f, 0.42f, false);
                 Color haze = env.look.haze;
                 env.far.SetColor("_Haze", new Color(haze.r, haze.g, haze.b, 0.92f));
             }

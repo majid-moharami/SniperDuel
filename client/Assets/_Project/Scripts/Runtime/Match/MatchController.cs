@@ -829,7 +829,12 @@ namespace SniperDuel.Match
             var msg = ShotCaster.Trace(eye, dir, me, out Vector3 end);
             shotPending = true;
             Session.Send(OpCodes.ShotFired, msg);
-            if (!HeadshotCinema.Playing) Fx.Instance?.Tracer(eye + Vector3.down * 0.15f, end, mine.Weapon.tracerColor);
+            if (!HeadshotCinema.Playing) 
+            {
+                // Seen from a few metres on: at the lens the glowing round would fill the scope.
+                float ahead = Mathf.Min(5f, Vector3.Distance(eye, end) * 0.5f);
+                Fx.Instance?.Tracer(eye + dir * ahead + Vector3.down * 0.15f, end, mine.Weapon.tracerColor);
+            }
             Sfx.Play(mine.Weapon.fireSound, 1f, null, 0.02f);
             recoil = 1f;
             Invoke(nameof(BoltSound), 0.45f);

@@ -263,6 +263,7 @@ namespace SniperDuel.EditorTools
             PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.Android, ManagedStrippingLevel.Medium);
             PlayerSettings.SetIl2CppCodeGeneration(NamedBuildTarget.Android, Il2CppCodeGeneration.OptimizeSize);
             PlayerSettings.stripEngineCode = true;
+            PlayerSettings.enableFrameTimingStats = true; // how long processor and graphics chip work on a frame, for GraphicsQuality
             PlayerSettings.SplashScreen.show = false; // straight into the game, and 2.7 MB less
             // Local Nakama runs on plain http during development. Switch to https + a real domain for release.
             PlayerSettings.insecureHttpOption = InsecureHttpOption.AlwaysAllowed;

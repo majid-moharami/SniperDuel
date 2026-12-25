@@ -189,7 +189,7 @@ function renderIcons() {
   });
 }
 
-/** Full-colour icons: money, trophies, rewards. */
+/** Full-colour icons: money, trophies, rewards. The crate also fills its own screen, so it is drawn twice as large. */
 const O = 'stroke="#0B1322" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"';
 const colour = {
   coin: `<circle cx="64" cy="68" r="52" fill="#B8690A" ${O}/><circle cx="64" cy="61" r="52" fill="#FFC62B" ${O}/><circle cx="64" cy="61" r="37" fill="#F0A00F"/><path d="${star(64, 63, 27, 12.5)}" fill="#FFE88A"/><path d="M27 45A41 41 0 0 1 58 21" fill="none" stroke="#FFF3BF" stroke-width="7" stroke-linecap="round"/>`,
@@ -204,7 +204,7 @@ function renderColour() {
   for (const id of ids) {
     const file = path.join(tmp, id + '.svg');
     fs.writeFileSync(file, `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">${colour[id]}</svg>`);
-    execFileSync('magick', ['-background', 'none', file, '-filter', 'Box', '-resize', '128x128', '-define', 'png:color-type=6', '-depth', '8', path.join(uiDir, `color_${id}.png`)]);
+    execFileSync('magick', ['-background', 'none', file, '-filter', 'Box', '-resize', id === 'crate' ? '256x256' : '128x128', '-define', 'png:color-type=6', '-depth', '8', path.join(uiDir, `color_${id}.png`)]);
   }
   fs.rmSync(tmp, { recursive: true });
 }

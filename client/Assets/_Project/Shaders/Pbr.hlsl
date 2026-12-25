@@ -19,7 +19,8 @@ half4 Shade(float4 pos, float3 w, half3 n, half3 albedo, half metal, half smooth
     s.emission = glow;
     s.alpha = 1;
     s.normalTS = half3(0, 0, 1);
-    return UniversalFragmentPBR(d, s);
+    half4 c = UniversalFragmentPBR(d, s);
+    return half4(min(c.rgb, 12), c.a); // glints stay glints, see the bloom limit in GraphicsQuality.cs
 }
 
 /// Normal map without vertex tangents: the frame comes from how the uv changes on screen.

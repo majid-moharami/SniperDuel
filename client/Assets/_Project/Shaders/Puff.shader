@@ -31,6 +31,8 @@ Shader "SniperDuel/Puff"
                 V o;
                 o.pos = TransformObjectToHClip(i.pos.xyz);
                 o.c = i.c;
+                // A speck right in front of the lens would be a glowing ball. The stronger the scope, the further away that is.
+                if (_Lumpy < 0.5) o.c.a *= smoothstep(3, 8, o.pos.w * 2.6 / abs(UNITY_MATRIX_P._m11));
                 o.uv = i.uv * 2 - 1;
                 o.seed = i.c.a * 3; // drifts as the puff fades
                 return o;

@@ -7,7 +7,7 @@ namespace SniperDuel.App
 {
     /// <summary>
     /// QA helper for visual checks without a person at the keyboard. Launch a build with
-    ///   -sdAutoplay &lt;seconds&gt; [-sdShots &lt;folder&gt;] [-sdShotEvery &lt;seconds&gt;] [-sdSpeed &lt;0.5..4&gt;]
+    ///   -sdAutoplay &lt;seconds&gt; [-sdShots &lt;folder&gt;] [-sdShotEvery &lt;seconds&gt;] [-sdSpeed &lt;0.5..4&gt;] [-sdGraphics &lt;0 auto, 1 high, 2 low&gt;]
     /// It screenshots the menu, starts a practice match with the local side on autopilot, saves a screenshot
     /// at a fixed interval and on the results screen, then quits. Does nothing without -sdAutoplay.
     /// "-sdRanked" (development builds) plays for rewards instead, just before a level-up and a full crate, and opens it.
@@ -19,7 +19,7 @@ namespace SniperDuel.App
 
         float duration;
         float every = 1.5f;
-        bool menusOnly, ranked;
+        bool menusOnly, ranked, nan;
         string map;
         string folder;
         int shot;
@@ -36,6 +36,7 @@ namespace SniperDuel.App
                 if (args[i] == "-sdAutoplay") float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out seconds);
                 if (args[i] == "-sdShots") dir = args[i + 1];
                 if (args[i] == "-sdMap") map = args[i + 1];
+                if (args[i] == "-sdGraphics" && int.TryParse(args[i + 1], out int look)) { GameSettings.Graphics = look; GraphicsQuality.Refresh(); }
                 if (args[i] == "-sdSpeed" && float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float speed)) Time.timeScale = Mathf.Clamp(speed, 0.5f, 4f);
                 if (args[i] == "-sdShotEvery") float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out interval);
             }
@@ -48,6 +49,7 @@ namespace SniperDuel.App
             auto.duration = seconds;
             auto.map = map;
             auto.menusOnly = Array.IndexOf(args, "-sdMenus") >= 0;
+            auto.nan = Array.IndexOf(args, "-sdNan") >= 0;
             auto.ranked = Debug.isDebugBuild && Array.IndexOf(args, "-sdRanked") >= 0;
             auto.every = Mathf.Max(0.2f, interval);
             auto.folder = string.IsNullOrEmpty(dir) ? Path.Combine(Application.persistentDataPath, "autoplay") : dir;
@@ -145,9 +147,62 @@ namespace SniperDuel.App
             Application.Quit();
         }
 
+        // ---- "-sdNan": names what draws pixels that are not a number or absurdly bright. Bloom could turn one into a white ball.
+
+        static int broken;
+
+        /// <summary>First broken or absurdly bright pixel of the picture before any post-processing, or -1.</summary>
+        static int Broken(Camera cam, RenderTexture rt, Texture2D copy)
+        {
+            var data = cam.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+            bool post = data.renderPostProcessing;
+            data.renderPostProcessing = false;
+            cam.targetTexture = rt;
+            cam.Render();
+            cam.targetTexture = null;
+            data.renderPostProcessing = post;
+            RenderTexture.active = rt;
+            copy.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0, false);
+            RenderTexture.active = null;
+            var px = copy.GetRawTextureData<float>();
+            for (int i = 0; i < px.Length; i++) if (!(Mathf.Abs(px[i]) < 200f)) return i / 4;
+            return -1;
+        }
+
+        static void FindBroken(string where)
+        {
+            var cam = Camera.main;
+            if (cam == null || broken > 12) return;
+            var rt = RenderTexture.GetTemporary(Screen.width, Screen.height, 24, RenderTextureFormat.ARGBFloat);
+            var copy = new Texture2D(rt.width, rt.height, TextureFormat.RGBAFloat, false, true);
+            int at = Broken(cam, rt, copy);
+            if (at >= 0)
+            {
+                broken++;
+                var c = copy.GetPixel(at % rt.width, at / rt.width);
+                string found = "?";
+                foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+                {
+                    if (!r.enabled || !r.isVisible || r.forceRenderingOff) continue;
+                    r.forceRenderingOff = true;
+                    bool gone = Broken(cam, rt, copy) != at;
+                    r.forceRenderingOff = false;
+                    if (!gone) continue;
+                    string path = r.name;
+                    for (var t = r.transform.parent; t != null; t = t.parent) path = t.name + "/" + path;
+                    found = path + " | " + string.Join(", ", Array.ConvertAll(r.sharedMaterials, m => m == null ? "-" : m.name + ":" + m.shader.name));
+                    break;
+                }
+                Debug.Log($"[SniperDuel] broken pixel {where} ({at % rt.width}, {at / rt.width}) = {c}: {found}");
+            }
+            Destroy(copy);
+            RenderTexture.ReleaseTemporary(rt);
+        }
+
         IEnumerator Capture(string label)
         {
             yield return new WaitForEndOfFrame();
+            if (nan) FindBroken(shot + "_" + label);
             string path = Path.Combine(folder, $"{shot++:000}_{label}.png");
             var tex = ScreenCapture.CaptureScreenshotAsTexture();
             File.WriteAllBytes(path, tex.EncodeToPNG());

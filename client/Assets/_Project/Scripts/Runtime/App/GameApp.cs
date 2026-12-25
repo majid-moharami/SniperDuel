@@ -311,9 +311,10 @@ namespace SniperDuel.App
             bool won = msg.WinnerId == me;
             adRules.DuelPlayed();
             var (fps, worst) = GraphicsQuality.Measured();
+            var load = GraphicsQuality.Load();
             Analytics.Log("duel", ("won", won), ("ranked", mode == Mode.Play), ("map", match.Last?.ArenaId), ("rounds", match.Last?.Round), ("seconds", Mathf.RoundToInt(Time.realtimeSinceStartup - duelStarted)),
                 ("skill", Math.Round(BotRoster.Skill, 2)), ("rifle", Meta.Profile.WeaponId), ("level", Meta.Profile.Level), ("trophies", Meta.Profile.Trophies),
-                ("fps", fps), ("worstFps", worst), ("graphics", GraphicsQuality.Level));
+                ("fps", fps), ("worstFps", worst), ("cpuMs", load.cpu), ("gpuMs", load.gpu), ("sharp", Math.Round(load.sharp, 2)), ("graphics", GraphicsQuality.Level), ("setting", GameSettings.Graphics));
             EndMatch();
             Sfx.Scene(null);
             OpenStage();
