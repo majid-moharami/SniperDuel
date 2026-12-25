@@ -259,6 +259,11 @@ namespace SniperDuel.EditorTools
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
+            // A smaller download: only code that is used, and shared code for generic types. Assets/_Project/link.xml keeps what JSON reads by name.
+            PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.Android, ManagedStrippingLevel.Medium);
+            PlayerSettings.SetIl2CppCodeGeneration(NamedBuildTarget.Android, Il2CppCodeGeneration.OptimizeSize);
+            PlayerSettings.stripEngineCode = true;
+            PlayerSettings.SplashScreen.show = false; // straight into the game, and 2.7 MB less
             // Local Nakama runs on plain http during development. Switch to https + a real domain for release.
             PlayerSettings.insecureHttpOption = InsecureHttpOption.AlwaysAllowed;
 
@@ -281,7 +286,7 @@ namespace SniperDuel.EditorTools
         [MenuItem("Sniper Duel/Build Android APK (Development)", priority = 20)]
         public static void BuildAndroidDev() => BuildApk("SniperDuel-dev.apk", BuildOptions.Development);
 
-        static void BuildApk(string file, BuildOptions options)
+        internal static void BuildApk(string file, BuildOptions options)
         {
             Setup();
             Directory.CreateDirectory("Builds/Android");
@@ -330,6 +335,7 @@ namespace SniperDuel.EditorTools
         {
             var report = BuildPipeline.BuildPlayer(options);
             var s = report.summary;
+            SizeReport.Write(report, label);
             Debug.Log($"[SniperDuel] {label} build: {s.result}, {s.totalErrors} errors, {s.totalSize / (1024 * 1024)} MB in {s.totalTime.TotalSeconds:0}s -> {options.locationPathName}");
             if (Application.isBatchMode) EditorApplication.Exit(s.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
         }

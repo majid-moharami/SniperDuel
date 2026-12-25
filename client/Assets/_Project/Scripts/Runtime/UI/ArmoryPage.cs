@@ -11,7 +11,7 @@ namespace SniperDuel.UI
     /// <summary>Six rifles with their numbers, upgrades, and the paint they wear.</summary>
     public sealed class ArmoryPage : MenuPage
     {
-        sealed class Cell { public Button Button; public RawImage Picture; public Image Lock, Tick; public GameObject Price; public Color Color; }
+        sealed class Cell { public Button Button; public RawImage Picture; public Image Lock, Tick; public GameObject Price; public Color Color; public Text Level; }
 
         string weapon, skin;
         readonly Dictionary<string, Cell> rifles = new Dictionary<string, Cell>(), paints = new Dictionary<string, Cell>();
@@ -54,7 +54,7 @@ namespace SniperDuel.UI
             var lists = UIFactory.Stretch("Lists", area).Inset(0f, 0f, 0f, 486f);
             var grid = UIFactory.ScrollGrid("Rifles", lists, 3, new Vector2(332f, 226f));
             rifleGrid = grid.parent.gameObject;
-            foreach (var w in WeaponCatalog.All.Values.OrderBy(w => w.Price))
+            foreach (var w in WeaponCatalog.All.Values.OrderBy(w => w.OpenLevel))
             {
                 string id = w.Id;
                 rifles[id] = MakeCell(grid, UIFactory.Surface, w.DisplayName, w.Price, false, () =>
@@ -89,6 +89,8 @@ namespace SniperDuel.UI
             var tag = UIFactory.Stretch("Price", c.Button.transform).Bottom(14f, 48f, 0f, 14f, 0.52f, 1f);
             UIFactory.Amount(tag, UIFactory.Money(gems), price.ToString(), 28, out _);
             c.Price = tag.gameObject;
+            c.Level = UIFactory.Text("Level", c.Button.transform, "", 28, TextAnchor.MiddleRight, UIFactory.Muted).Fit(18).Bottom(14f, 48f, 0f, 20f, 0.52f, 1f);
+            c.Level.enabled = false;
             c.Lock = UIFactory.Icon("icon_lock", c.Button.transform, Color.white).Box(0f, 1f, 42f, -42f, 50f, 50f);
             c.Tick = UIFactory.Image("Tick", c.Button.transform, UIFactory.Friendly).Box(1f, 1f, -30f, -30f, 62f, 62f);
             c.Tick.sprite = UIFactory.Sprite("btn_round");
@@ -165,12 +167,22 @@ namespace SniperDuel.UI
                 if (have) SetAction(action, skin == used ? "IN USE" : "USE PAINT", 0, false, skin != used, UIFactory.Accent);
                 else SetAction(action, "BUY", s.SkinPrice, s.SkinInGems, (s.SkinInGems ? p.Gems : p.Coins) >= s.SkinPrice, UIFactory.Friendly);
             }
+            else if (!own && p.Level < w.OpenLevel) SetAction(action, "OPENS AT LEVEL " + w.OpenLevel, 0, false, false, UIFactory.Slate);
             else if (!own) SetAction(action, "BUY", w.Price, false, p.Coins >= w.Price, UIFactory.Friendly);
             else if (!equipped) SetAction(action, "EQUIP", 0, false, true, UIFactory.Accent);
             else if (max) SetAction(action, "MAX LEVEL", 0, false, false, UIFactory.Accent);
             else SetAction(action, "UPGRADE", Economy.UpgradeCost(p, weapon), false, p.Coins >= Economy.UpgradeCost(p, weapon), UIFactory.Friendly);
 
-            foreach (var kv in rifles) Paint(kv.Value, p.OwnsWeapon(kv.Key), kv.Key == p.WeaponId, kv.Key == weapon);
+            foreach (var kv in rifles)
+            {
+                int opens = WeaponCatalog.Get(kv.Key).OpenLevel;
+                bool closed = !p.OwnsWeapon(kv.Key) && p.Level < opens;
+                Paint(kv.Value, p.OwnsWeapon(kv.Key), kv.Key == p.WeaponId, kv.Key == weapon);
+                kv.Value.Level.enabled = closed;
+                kv.Value.Level.text = "LEVEL " + opens;
+                if (closed) kv.Value.Price.SetActive(false);
+                kv.Value.Lock.enabled = closed;
+            }
             foreach (var kv in paints) Paint(kv.Value, p.OwnsSkin(kv.Key), kv.Key == used, kv.Key == skin);
             if (rifleGrid.activeSelf) foreach (var kv in rifles) Shell.Thumbs.Rifle(kv.Value.Picture, kv.Key, used, p.CharacterId);
             else foreach (var kv in paints) Shell.Thumbs.Rifle(kv.Value.Picture, weapon, kv.Key, kv.Key);

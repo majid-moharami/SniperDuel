@@ -25,6 +25,7 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
     initializer.registerRpc('set_profile', rpcSetProfile);
     initializer.registerRpc('claim_daily', rpcClaimDaily);
     initializer.registerRpc('claim_mission', rpcClaimMission);
+    initializer.registerRpc('open_crate', rpcOpenCrate);
     initializer.registerRpc('set_name', rpcSetName);
     initializer.registerRpc('get_leaderboard', rpcGetLeaderboard);
     initializer.registerAfterAuthenticateDevice(afterAuthenticateDevice);

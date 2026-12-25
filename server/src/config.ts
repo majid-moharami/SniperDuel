@@ -74,24 +74,25 @@ interface WeaponStats {
     shots: number;          // bullets per turn
     pierceKeep: number;     // share of the damage left after each wall or prop the bullet passes through
     cycleSeconds: number;   // time between shots
-    price: number;
+    price: number;          // 0 = comes with the level that opens it
+    openLevel: number;      // player level from which it can be had
     upgradeBaseCost: number;
     breach: number;         // how many hits one bullet counts for against cover
 }
 
 const WEAPONS: { [id: string]: WeaponStats } = {
-    rifle_scout: { id: 'rifle_scout', displayName: 'Scout', damage: 40, headshotMultiplier: 2, holeRadius: 0.25, shots: 3, pierceKeep: 0.75, cycleSeconds: 0.6, price: 0, upgradeBaseCost: 150, breach: 1 },
-    rifle_ranger: { id: 'rifle_ranger', displayName: 'Ranger', damage: 34, headshotMultiplier: 2, holeRadius: 0.22, shots: 4, pierceKeep: 0.7, cycleSeconds: 0.5, price: 400, upgradeBaseCost: 160, breach: 1 },
-    rifle_viper: { id: 'rifle_viper', displayName: 'Viper', damage: 28, headshotMultiplier: 1.8, holeRadius: 0.18, shots: 5, pierceKeep: 0.65, cycleSeconds: 0.4, price: 700, upgradeBaseCost: 180, breach: 1 },
-    rifle_breaker: { id: 'rifle_breaker', displayName: 'Breaker', damage: 55, headshotMultiplier: 1.6, holeRadius: 0.42, shots: 2, pierceKeep: 0.9, cycleSeconds: 1.1, price: 1200, upgradeBaseCost: 250, breach: 2 },
-    rifle_ghost: { id: 'rifle_ghost', displayName: 'Ghost', damage: 33, headshotMultiplier: 2.2, holeRadius: 0.17, shots: 4, pierceKeep: 0.75, cycleSeconds: 0.55, price: 1500, upgradeBaseCost: 270, breach: 1 },
-    rifle_hawk: { id: 'rifle_hawk', displayName: 'Hawk', damage: 36, headshotMultiplier: 2.6, holeRadius: 0.16, shots: 3, pierceKeep: 0.65, cycleSeconds: 0.8, price: 1800, upgradeBaseCost: 300, breach: 1 },
-    rifle_falcon: { id: 'rifle_falcon', displayName: 'Falcon', damage: 31, headshotMultiplier: 2, holeRadius: 0.2, shots: 5, pierceKeep: 0.7, cycleSeconds: 0.42, price: 2200, upgradeBaseCost: 320, breach: 1 },
-    rifle_longbow: { id: 'rifle_longbow', displayName: 'Longbow', damage: 48, headshotMultiplier: 2, holeRadius: 0.28, shots: 2, pierceKeep: 0.75, cycleSeconds: 0.9, price: 2600, upgradeBaseCost: 350, breach: 1 },
-    rifle_titan: { id: 'rifle_titan', displayName: 'Titan', damage: 62, headshotMultiplier: 1.5, holeRadius: 0.5, shots: 2, pierceKeep: 0.85, cycleSeconds: 1.3, price: 3200, upgradeBaseCost: 400, breach: 2 },
-    rifle_arc: { id: 'rifle_arc', displayName: 'Arc', damage: 45, headshotMultiplier: 1.5, holeRadius: 0.12, shots: 2, pierceKeep: 1, cycleSeconds: 1.2, price: 4000, upgradeBaseCost: 450, breach: 1 },
-    rifle_glacier: { id: 'rifle_glacier', displayName: 'Glacier', damage: 40, headshotMultiplier: 2.3, holeRadius: 0.24, shots: 3, pierceKeep: 0.85, cycleSeconds: 0.7, price: 5200, upgradeBaseCost: 500, breach: 1 },
-    rifle_dragon: { id: 'rifle_dragon', displayName: 'Dragon', damage: 36, headshotMultiplier: 2, holeRadius: 0.3, shots: 5, pierceKeep: 0.8, cycleSeconds: 0.5, price: 6500, upgradeBaseCost: 550, breach: 1 },
+    rifle_scout: { id: 'rifle_scout', displayName: 'Scout', damage: 40, headshotMultiplier: 2, holeRadius: 0.25, shots: 3, pierceKeep: 0.75, cycleSeconds: 0.6, price: 0, openLevel: 1, upgradeBaseCost: 150, breach: 1 },
+    rifle_ranger: { id: 'rifle_ranger', displayName: 'Ranger', damage: 34, headshotMultiplier: 2, holeRadius: 0.22, shots: 4, pierceKeep: 0.7, cycleSeconds: 0.5, price: 0, openLevel: 2, upgradeBaseCost: 160, breach: 1 },
+    rifle_viper: { id: 'rifle_viper', displayName: 'Viper', damage: 28, headshotMultiplier: 1.8, holeRadius: 0.18, shots: 5, pierceKeep: 0.65, cycleSeconds: 0.4, price: 700, openLevel: 4, upgradeBaseCost: 180, breach: 1 },
+    rifle_breaker: { id: 'rifle_breaker', displayName: 'Breaker', damage: 55, headshotMultiplier: 1.6, holeRadius: 0.42, shots: 2, pierceKeep: 0.9, cycleSeconds: 1.1, price: 1200, openLevel: 6, upgradeBaseCost: 250, breach: 2 },
+    rifle_ghost: { id: 'rifle_ghost', displayName: 'Ghost', damage: 33, headshotMultiplier: 2.2, holeRadius: 0.17, shots: 4, pierceKeep: 0.75, cycleSeconds: 0.55, price: 1500, openLevel: 8, upgradeBaseCost: 270, breach: 1 },
+    rifle_hawk: { id: 'rifle_hawk', displayName: 'Hawk', damage: 36, headshotMultiplier: 2.6, holeRadius: 0.16, shots: 3, pierceKeep: 0.65, cycleSeconds: 0.8, price: 1800, openLevel: 10, upgradeBaseCost: 300, breach: 1 },
+    rifle_falcon: { id: 'rifle_falcon', displayName: 'Falcon', damage: 31, headshotMultiplier: 2, holeRadius: 0.2, shots: 5, pierceKeep: 0.7, cycleSeconds: 0.42, price: 2200, openLevel: 12, upgradeBaseCost: 320, breach: 1 },
+    rifle_longbow: { id: 'rifle_longbow', displayName: 'Longbow', damage: 48, headshotMultiplier: 2, holeRadius: 0.28, shots: 2, pierceKeep: 0.75, cycleSeconds: 0.9, price: 2600, openLevel: 14, upgradeBaseCost: 350, breach: 1 },
+    rifle_titan: { id: 'rifle_titan', displayName: 'Titan', damage: 62, headshotMultiplier: 1.5, holeRadius: 0.5, shots: 2, pierceKeep: 0.85, cycleSeconds: 1.3, price: 3200, openLevel: 17, upgradeBaseCost: 400, breach: 2 },
+    rifle_arc: { id: 'rifle_arc', displayName: 'Arc', damage: 45, headshotMultiplier: 1.5, holeRadius: 0.12, shots: 2, pierceKeep: 1, cycleSeconds: 1.2, price: 4000, openLevel: 20, upgradeBaseCost: 450, breach: 1 },
+    rifle_glacier: { id: 'rifle_glacier', displayName: 'Glacier', damage: 40, headshotMultiplier: 2.3, holeRadius: 0.24, shots: 3, pierceKeep: 0.85, cycleSeconds: 0.7, price: 5200, openLevel: 24, upgradeBaseCost: 500, breach: 1 },
+    rifle_dragon: { id: 'rifle_dragon', displayName: 'Dragon', damage: 36, headshotMultiplier: 2, holeRadius: 0.3, shots: 5, pierceKeep: 0.8, cycleSeconds: 0.5, price: 6500, openLevel: 28, upgradeBaseCost: 550, breach: 1 },
 };
 
 const DEFAULT_WEAPON_ID = 'rifle_scout';
@@ -244,8 +245,47 @@ const REWARDS = {
     starterCoins: 500,
     starterGems: 10,
     coinsPerHeadshot: 5,
+    firstWinCoins: 100,        // extra for the first win of a UTC day
+    winXp: 100,
+    lossXp: 50,                // a lost duel still moves the player forward
+    headshotXp: 10,
     winStreakBonus: 0.1,       // of the base coins, per consecutive win after the first
     winStreakBonusMax: 0.5,
+};
+
+/** Trophies a loss costs: nothing until the first maps are open, half before the first league, then the full amount. */
+function lossTrophies(full: number, trophies: number): number {
+    return trophies < 100 ? 0 : trophies < 200 ? Math.ceil(full / 2) : full;
+}
+
+// Player level. XP only ever grows, so a level is never lost.
+
+/** XP from this level to the next: quick at first, the same from level 11 on. */
+function xpToNext(level: number): number {
+    return Math.min(600, 50 + 50 * level);
+}
+
+function levelOf(xp: number): number {
+    let level = 1;
+    while (xp >= xpToNext(level)) { xp -= xpToNext(level); level++; }
+    return level;
+}
+
+/** Paid on reaching a level. Every fifth one also pays gems. */
+function levelReward(level: number): Price {
+    return { coins: Math.min(300, 40 + 20 * level), gems: level % 5 === 0 ? 10 : 0 };
+}
+
+/**
+ * Supply crate. Duels fill it with stars, five open it. It is earned only, never sold, and the shares are shown in the
+ * game. Every crate holds coins; the fifth one in a row without gear holds gear for certain.
+ */
+const CRATE = {
+    stars: 5, winStars: 2, lossStars: 1, maxStars: 15,
+    coinsMin: 80, coinsMax: 160,
+    gemChance: 0.3, gemsMin: 3, gemsMax: 6,
+    gearChance: 0.2, gearSureAfter: 4,
+    noGearLeftCoins: 200,      // instead of gear when the player owns all of it
 };
 
 /** `gems` is paid once, the first time bestTrophies reaches the league. */

@@ -10,6 +10,7 @@ namespace SniperDuel.App
     ///   -sdAutoplay &lt;seconds&gt; [-sdShots &lt;folder&gt;] [-sdShotEvery &lt;seconds&gt;] [-sdSpeed &lt;0.5..4&gt;]
     /// It screenshots the menu, starts a practice match with the local side on autopilot, saves a screenshot
     /// at a fixed interval and on the results screen, then quits. Does nothing without -sdAutoplay.
+    /// "-sdRanked" (development builds) plays for rewards instead, just before a level-up and a full crate, and opens it.
     /// </summary>
     public sealed class DevAutoplay : MonoBehaviour
     {
@@ -18,7 +19,7 @@ namespace SniperDuel.App
 
         float duration;
         float every = 1.5f;
-        bool menusOnly;
+        bool menusOnly, ranked;
         string map;
         string folder;
         int shot;
@@ -47,6 +48,7 @@ namespace SniperDuel.App
             auto.duration = seconds;
             auto.map = map;
             auto.menusOnly = Array.IndexOf(args, "-sdMenus") >= 0;
+            auto.ranked = Debug.isDebugBuild && Array.IndexOf(args, "-sdRanked") >= 0;
             auto.every = Mathf.Max(0.2f, interval);
             auto.folder = string.IsNullOrEmpty(dir) ? Path.Combine(Application.persistentDataPath, "autoplay") : dir;
             Directory.CreateDirectory(auto.folder);
@@ -58,7 +60,7 @@ namespace SniperDuel.App
             yield return new WaitForSeconds(1.5f);
             var app = GameApp.Instance;
             // "-sdMap <id>": straight into a duel there, a strong bot on your side against a weak one.
-            if (map == null) foreach (UI.MenuShell.Page page in Enum.GetValues(typeof(UI.MenuShell.Page)))
+            if (map == null && !ranked) foreach (UI.MenuShell.Page page in Enum.GetValues(typeof(UI.MenuShell.Page)))
             {
                 app.Menu.Open(page);
                 yield return new WaitForSecondsRealtime(0.9f);
@@ -90,6 +92,18 @@ namespace SniperDuel.App
             app.Menu.Open(UI.MenuShell.Page.Lobby);
             if (Heads && map != null) { app.Meta.FreshMap = map; map = null; app.StartPractice(); }
             else if (map != null) app.StartBotTest(Bot.BotProfile.For(1f, Bot.BotStyle.Steady), Bot.BotProfile.For(0f, Bot.BotStyle.Rusher), app.Meta.Profile.WeaponId, 7, map);
+            else if (ranked)
+            {
+                var p = app.Meta.Profile;
+                p.Xp = 960; // 40 short of level 6, which opens the Breaker
+                p.CrateStars = 4;
+                p.CrateMisses = Meta.Crates.GearSureAfter;
+                p.FirstWinDay = 0;
+                app.Play();
+                yield return new WaitForSecondsRealtime(1f);
+                yield return Capture("search");
+                while (app.CurrentMatch == null) yield return null;
+            }
             else app.StartPractice();
             yield return null;
             if (map == null && app.CurrentMatch != null) app.CurrentMatch.Autopilot = true;
@@ -111,10 +125,18 @@ namespace SniperDuel.App
                 {
                     yield return new WaitForSeconds(1.4f);
                     yield return Capture("knockout");
-                    app.Meta.FreshMap = map; // shows the "new map" card
+                    if (!ranked) app.Meta.FreshMap = map; // shows the "new map" card
                     yield return new WaitForSeconds(1.5f);
                     yield return new WaitForSecondsRealtime(2.5f); // the menus animate in real time
                     yield return Capture("results");
+                    if (ranked)
+                        foreach (var (name, wait) in new[] { ("Crate", 0.8f), ("Open", 2.5f), ("Back", 0.8f) })
+                        {
+                            foreach (var b in FindObjectsByType<UnityEngine.UI.Button>(FindObjectsSortMode.None))
+                                if (b.name == name && b.isActiveAndEnabled && b.GetComponentInParent<UI.CrateScreen>() != null == (name != "Crate") && (name != "Crate" || b.GetComponentInParent<UI.ResultScreen>() != null)) { b.onClick.Invoke(); break; }
+                            yield return new WaitForSecondsRealtime(wait);
+                            yield return Capture("crate_" + name);
+                        }
                     break;
                 }
                 yield return null;

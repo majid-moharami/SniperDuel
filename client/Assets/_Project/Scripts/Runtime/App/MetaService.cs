@@ -110,6 +110,8 @@ namespace SniperDuel.App
         /// <summary>Map opened by the last duel, until it has been played once. The next duel goes there.</summary>
         public string FreshMap { get; set; }
 
+        /// <summary>What was in it is in Profile.Crate afterwards.</summary>
+        public Task<string> OpenCrate() => Do(p => Economy.OpenCrate(p, () => UnityEngine.Random.Range(0, 1 << 24) / (double)(1 << 24)), "open_crate", null);
         public Task<string> ClaimDaily() => Do(p => Economy.ClaimDaily(p, Today), "claim_daily", null);
         public Task<string> ClaimMission(string id) => Do(p => Economy.ClaimMission(p, id), "claim_mission", new { missionId = id });
 
@@ -142,11 +144,26 @@ namespace SniperDuel.App
             int best = local.BestTrophies;
             var r = ranked
                 ? Economy.ApplyMatch(local, won, won ? Economy.BotWinCoins : Economy.BotLossCoins, won ? Economy.BotWinTrophies : Economy.BotLossTrophies, stats)
-                : Economy.ApplyMatch(local, won, won ? Economy.PracticeWinCoins : Economy.PracticeLossCoins, 0, stats);
+                : Economy.ApplyMatch(local, won, won ? Economy.PracticeWinCoins : Economy.PracticeLossCoins, 0, stats, true);
             foreach (var map in Arena.ArenaLayouts.Infos) if (map.Trophies > best && map.Trophies <= local.BestTrophies) FreshMap = map.Id;
+            canDouble = ranked ? r.Coins : 0;
             SaveLocal();
             Changed?.Invoke();
             return r;
+        }
+
+        int canDouble;
+
+        /// <summary>Pays the coins of the last duel a second time, once. For a rewarded ad watched to the end.</summary>
+        public int DoubleLastCoins()
+        {
+            int extra = Online ? 0 : canDouble; // online the server has to check the ad itself
+            canDouble = 0;
+            if (extra == 0) return 0;
+            local.Coins += extra;
+            SaveLocal();
+            Changed?.Invoke();
+            return extra;
         }
 
         public sealed class Board

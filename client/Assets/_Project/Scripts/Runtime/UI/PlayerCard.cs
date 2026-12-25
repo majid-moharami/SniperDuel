@@ -146,7 +146,7 @@ namespace SniperDuel.UI
     {
         Image fill;
         AvatarView avatar;
-        Text title, trophies;
+        Text title, trophies, level;
         Image progress;
         public Text NameText { get; private set; }
         Image back;
@@ -162,6 +162,9 @@ namespace SniperDuel.UI
             rays.sprite = UIFactory.Sprite("stripes");
             rays.type = Image.Type.Tiled;
             v.avatar = AvatarView.Create("Avatar", card.transform).Box(0f, 0.5f, pad + pic * 0.5f, 2f, pic, pic);
+            float chip = big ? 92f : 56f;
+            var star = UIFactory.Icon("color_star", card.transform, Color.white).Box(0f, 0f, pad + chip * 0.36f, pad + chip * 0.4f, chip, chip);
+            v.level = UIFactory.Text("Level", star.transform, "", big ? 34 : 22).Fit(12).Inset(chip * 0.16f, chip * 0.12f, chip * 0.16f, chip * 0.2f);
             v.NameText = UIFactory.Text("Name", card.transform, "", big ? 62 : 36, TextAnchor.MiddleLeft).Fit(20).Top(big ? 34f : 12f, big ? 80f : 48f, x, big ? 130f : 18f);
             v.title = UIFactory.Note("Title", card.transform, "", big ? 32 : 0, TextAnchor.MiddleLeft, Color.white).Top(big ? 114f : 0f, big ? 40f : 0f, x, 20f);
             v.title.gameObject.SetActive(big);
@@ -190,8 +193,10 @@ namespace SniperDuel.UI
             UIFactory.Gradient(fill, UIFactory.Hex(b.Top), UIFactory.Hex(b.Bottom));
             if (back.TryGetComponent<GameButton>(out var button)) button.BaseColor = Color.white;
             avatar.Set(p);
+            level.text = p.Level.ToString();
             NameText.text = p.DisplayName;
-            title.text = ProfileItems.Title(p.TitleId).Name;
+            int lv = Levels.At(p.Xp, out int into);
+            title.text = $"{ProfileItems.Title(p.TitleId).Name}     Level {lv}: {into} / {Levels.ToNext(lv)} XP";
             var now = Leagues.For(p.Trophies);
             var next = Leagues.Next(p.Trophies);
             trophies.text = title.gameObject.activeSelf ? $"{p.Trophies}   {now.Name.ToUpperInvariant()}" : p.Trophies.ToString();

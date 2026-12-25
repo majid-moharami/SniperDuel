@@ -203,9 +203,9 @@ test('PvP: invite-only join, full sync, phases, damage and KO', () => {
     assert(over, 'match over sent');
     assert.strictEqual(over.data.winnerId, shooter);
     // One hit ends a turn, so it took two turns. Two headshots (60 each) win the match: 100 base + 2 * 5.
-    same(over.data.rewards[shooter], { coins: 110, gems: 0, trophies: 30, streak: 1, stats: { shots: 2, hits: 2, headshots: 2, damage: 100, coverBroken: 0 } });
+    same(over.data.rewards[shooter], { coins: 110, gems: 0, trophies: 30, streak: 1, firstWin: 100, xp: 120, level: 2, levelsUp: 1, levelCoins: 80, levelGems: 0, stars: 2, stats: { shots: 2, hits: 2, headshots: 2, damage: 100, coverBroken: 0 } });
     same(over.data.rewards[defender.userId].stats, NO_STATS);
-    assert.strictEqual(h.nk.wallets[shooter].coins, 110);
+    assert.strictEqual(h.nk.wallets[shooter].coins, 290, 'duel 110, first win 100, level two 80');
     assert.strictEqual(h.nk.leaderboard['trophies/' + shooter], 30);
 });
 
@@ -311,6 +311,8 @@ test('Meta RPCs: starter grant, buy, upgrade, equip', () => {
     assert.strictEqual(prof.coins, 500);
     assert.deepStrictEqual(prof.unlockedWeapons, ['rifle_scout']);
     assert.throws(() => mod.rpcEquipLoadout(ctx, logger, nk, JSON.stringify({ weaponId: 'rifle_hawk' })));
+    assert.throws(() => mod.rpcBuyWeapon(ctx, logger, nk, JSON.stringify({ weaponId: 'rifle_breaker' })), e => e.message === 'level too low');
+    seed(nk, 'player_stats', { xp: 1000 }); // level 6
     assert.throws(() => mod.rpcBuyWeapon(ctx, logger, nk, JSON.stringify({ weaponId: 'rifle_breaker' })), e => e.message === 'not enough coins');
     prof = JSON.parse(mod.rpcUpgradeWeapon(ctx, logger, nk, JSON.stringify({ weaponId: 'rifle_scout' })));
     assert.strictEqual(prof.weaponLevels.rifle_scout, 1);
@@ -739,7 +741,7 @@ test('A match reward racing a claim loses neither', () => {
     nk.beforeCommit = () => rpc(nk, 'rpcClaimDaily');
     reward(nk, true);
     const p = rpc(nk, 'rpcGetProfile');
-    same([p.coins, p.dailyDay, p.wins, p.trophies], [200, 20000, 1, 30]);
+    same([p.coins, p.dailyDay, p.wins, p.trophies], [380, 20000, 1, 30], 'daily 100, duel 100, first win 100, level two 80');
 });
 
 test('Leagues pay gems only the first time', () => {
@@ -765,6 +767,68 @@ test('Win streak bonus grows by 10% to 50%, headshots add coins, a loss resets',
     same([loss.coins, loss.streak], [30, 0]);
     same([reward(nk, true, {}, true).coins, reward(nk, true, { headshots: 1 }, true).coins], [60, 71]);
     assert.strictEqual(rpc(nk, 'rpcGetProfile').winStreak, 2);
+});
+
+test('Levels: XP for wins and losses, paid once, open rifles, old players start where they belong', () => {
+    const nk = mockNk();
+    newPlayer(nk);
+    let r = reward(nk, false, { headshots: 1 });
+    same([r.xp, r.level, r.levelsUp], [60, 1, 0]);
+    r = reward(nk, false);                       // 110 XP
+    same([r.level, r.levelsUp, r.levelCoins, r.levelGems], [2, 1, 80, 0]);
+    let p = rpc(nk, 'rpcGetProfile');
+    same([p.xp, p.unlockedWeapons], [110, ['rifle_scout', 'rifle_ranger']], 'the second rifle is a present');
+    seed(nk, 'player_stats', { xp: 699 });
+    r = reward(nk, true);
+    same([r.level, r.levelCoins, r.levelGems], [5, 140, 10], 'gems on every fifth level');
+    nk.wallets.p1.coins = 9000;
+    assert.throws(() => rpc(nk, 'rpcBuyWeapon', { weaponId: 'rifle_breaker' }), fails('level too low'));
+    assert(rpc(nk, 'rpcBuyWeapon', { weaponId: 'rifle_viper' }).unlockedWeapons.includes('rifle_viper'));
+    seed(nk, 'player_stats', { wins: 6, matches: 10 });
+    assert.strictEqual(rpc(nk, 'rpcGetProfile').xp, 800);
+});
+
+test('First win of the day pays extra once; early losses cost no trophies', () => {
+    const nk = mockNk();
+    setDay(20000);
+    newPlayer(nk);
+    same([reward(nk, false).firstWin, reward(nk, true).firstWin, reward(nk, true).firstWin], [0, 100, 0]);
+    setDay(20001);
+    assert.strictEqual(reward(nk, true).firstWin, 100);
+    for (const [from, pvp, bot] of [[99, 0, 0], [100, -10, -5], [200, -20, -10]]) {
+        seed(nk, 'player_stats', { trophies: from });
+        assert.strictEqual(reward(nk, false).trophies, pvp);
+        seed(nk, 'player_stats', { trophies: from });
+        assert.strictEqual(reward(nk, false, {}, true).trophies, bot);
+    }
+});
+
+test('Supply crate: five stars, races open it once, gear is certain in the fifth, never something owned', () => {
+    const nk = mockNk();
+    newPlayer(nk);
+    same([reward(nk, true).stars, reward(nk, false).stars], [2, 1]);
+    assert.throws(() => rpc(nk, 'rpcOpenCrate'), fails('crate not full'));
+    reward(nk, true);
+    nk.wallets.p1 = { coins: 0, gems: 0 };
+    nk.beforeCommit = () => rpc(nk, 'rpcOpenCrate');
+    assert.throws(() => rpc(nk, 'rpcOpenCrate'), fails('crate not full'));
+    const p = rpc(nk, 'rpcGetProfile');
+    assert(p.crateStars === 0 && p.coins >= 80 && p.coins <= 160, 'paid once');
+
+    try {
+        sandboxMath.random = () => 0.99;           // no luck at all
+        seed(nk, 'player_stats', { crateStars: 15 });
+        for (let i = 0; i < 2; i++) same(rpc(nk, 'rpcOpenCrate').crate, { coins: 160, gems: 0, gear: '' });
+        seed(nk, 'player_stats', { crateStars: 15, crateMisses: 4 });
+        const lucky = rpc(nk, 'rpcOpenCrate');
+        assert(lucky.crate.gear && lucky.unlockedGear.includes(lucky.crate.gear) && lucky.crateMisses === 0);
+        const all = Object.keys(vm.runInContext('GEAR', mod));
+        seed(nk, 'player_inventory', { unlockedGear: all });
+        seed(nk, 'player_stats', { crateStars: 5, crateMisses: 4 });
+        same(rpc(nk, 'rpcOpenCrate').crate, { coins: 360, gems: 0, gear: '' });
+    } finally { sandboxMath.random = realRandom; }
+    seed(nk, 'player_stats', { crateStars: 14 });
+    assert.strictEqual(reward(nk, true).stars, 1, 'at most three full crates wait');
 });
 
 test('set_name validates and shows up in the profile and in matches', () => {

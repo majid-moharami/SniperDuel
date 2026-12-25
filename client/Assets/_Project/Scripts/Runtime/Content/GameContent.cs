@@ -67,8 +67,6 @@ namespace SniperDuel.Content
         public CharacterDefinition body;
         public List<WeaponDefinition> weapons = new List<WeaponDefinition>();
         public List<RifleSkin> rifleSkins = new List<RifleSkin>();
-        [Tooltip("Rifle model for the armory.")]
-        public GameObject riflePrefab;
 
         [Header("Arena")]
         public List<PropArt> props = new List<PropArt>();

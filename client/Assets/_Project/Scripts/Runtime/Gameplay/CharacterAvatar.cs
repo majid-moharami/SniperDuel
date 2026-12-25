@@ -206,7 +206,9 @@ namespace SniperDuel.Gameplay
         public void SetFiringStep(bool atStep)
         {
             AtFiringStep = atStep;
-            if (!atStep && Hero != null) Hero.Aim(Facing, 0f);
+            if (atStep) return;
+            aim = Vector3.zero;
+            if (Hero != null) Hero.Aim(Facing, 0f);
         }
 
         public void SetVisible(bool value)
@@ -340,17 +342,20 @@ namespace SniperDuel.Gameplay
             }
             else if (AtFiringStep) Hero.SetBase("Aim_Idle", 0.12f);
             else Hero.SetBase(Stance == Stances.Prone ? "Prone_Idle" : Stance == Stances.Crouching ? "Crouch_Idle" : "Idle_Ready", 0.18f);
+            // Shouldered as soon as the runner stands at the firing line, whether or not the first aim has arrived.
+            Hero.Aim(aim, AtFiringStep && !moving && aim != Vector3.zero ? 1f : 0f);
             bodyYaw = Mathf.LerpAngle(bodyYaw, wantedYaw, 1f - Mathf.Exp(-12f * dt));
             visualRoot.localRotation = Quaternion.Euler(0f, bodyYaw, 0f);
             // The hips follow the way, the chest keeps facing the enemy.
             Hero.Walk(low ? 1f : 0f, upright || low ? -bodyYaw * 0.8f : 0f, stride, way - bodyYaw);
         }
 
+        /// <summary>At the firing line with the rifle shouldered: from here on it points where the shooter aims.</summary>
+        public bool RifleUp => Hero == null || !visible || AtFiringStep && Hero.AimReady;
+
         /// <summary>Points the rifle along a direction (shooter and remote laser).</summary>
-        public void AimWeapon(Vector3 worldDir)
-        {
-            if (Hero != null) Hero.Aim(worldDir, AtFiringStep && velocity.sqrMagnitude < 0.5f ? 1f : 0f);
-        }
+        public void AimWeapon(Vector3 worldDir) => aim = worldDir;
+        Vector3 aim;
 
         static void SetLayerRecursive(GameObject go, int layer)
         {

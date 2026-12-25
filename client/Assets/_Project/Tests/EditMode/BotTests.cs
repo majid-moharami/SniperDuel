@@ -56,6 +56,7 @@ namespace SniperDuel.Tests
                     Assert.AreNotEqual(p.CharacterId, r.State.CharacterId);
                     Assert.IsTrue(WeaponCatalog.All.ContainsKey(r.Loadout.WeaponId));
                     Assert.LessOrEqual(r.Loadout.WeaponLevel, 1);
+                    Assert.LessOrEqual(WeaponCatalog.Get(r.Loadout.WeaponId).OpenLevel, p.Level + 4, "a rifle the player can have soon");
                     Assert.GreaterOrEqual(r.State.Trophies, 0);
                     Assert.AreNotEqual(previous, r.State.DisplayName, "not the same rival twice in a row");
                     previous = r.State.DisplayName;

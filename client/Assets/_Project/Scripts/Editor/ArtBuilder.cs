@@ -146,6 +146,29 @@ namespace SniperDuel.EditorTools
             model.muzzle = muzzle;
             Object.DestroyImmediate(baked);
             FitOutfit(go, model, name, Bone);
+
+            // The game puts its own rifles in the hands; the pack's was only needed to measure.
+            foreach (var group in go.GetComponentsInChildren<LODGroup>(true))
+            {
+                var lods = group.GetLODs();
+                for (int i = 0; i < lods.Length; i++) lods[i].renderers = lods[i].renderers.Where(r => r != null && !model.rifle.Contains(r)).ToArray();
+                group.SetLODs(lods);
+            }
+            foreach (var r in model.rifle) r.gameObject.SetActive(false);
+            foreach (var r in model.rifle) { ((SkinnedMeshRenderer)r).sharedMesh = null; r.enabled = false; }
+            model.renderers = model.renderers.Except(model.rifle).ToArray();
+            model.rifle = new Renderer[0];
+        }
+
+        /// <summary>The pack's rifle on its hero in the rest pose, with the way from there to gun space.</summary>
+        internal static GameObject PackRifle(out SkinnedMeshRenderer rifle, out Transform weapon, out Quaternion toGun)
+        {
+            var hero = HeroCatalog.Get(HeroCatalog.DefaultHeroId);
+            var go = Object.Instantiate(Prefab("Characters/" + hero.Name));
+            rifle = go.GetComponentsInChildren<SkinnedMeshRenderer>(true).First(r => r.name.EndsWith("_Rifle_LOD0"));
+            weapon = go.GetComponentsInChildren<Transform>(true).First(t => t.name == "weapon_r");
+            toGun = Quaternion.Inverse(HeroLibrary.Prefab(hero.Id).GetComponent<HeroModel>().muzzle.localRotation);
+            return go;
         }
 
         static Vector3[] Points(Renderer r)
@@ -625,9 +648,9 @@ namespace SniperDuel.EditorTools
             for (int b = 0; b < src.blendShapeCount; b++)
                 for (int n = 0; n < src.GetBlendShapeFrameCount(b); n++)
                 {
-                    Vector3[] dv = new Vector3[src.vertexCount], dn = new Vector3[src.vertexCount], dt = new Vector3[src.vertexCount];
-                    src.GetBlendShapeFrameVertices(b, n, dv, dn, dt);
-                    mesh.AddBlendShapeFrame(src.GetBlendShapeName(b), src.GetBlendShapeFrameWeight(b, n), Take(dv), Take(dn), Take(dt));
+                    var dv = new Vector3[src.vertexCount];
+                    src.GetBlendShapeFrameVertices(b, n, dv, null, null); // see BreaklineImport.TrimFaces
+                    mesh.AddBlendShapeFrame(src.GetBlendShapeName(b), src.GetBlendShapeFrameWeight(b, n), Take(dv), null, null);
                 }
             mesh.subMeshCount = lists[1].Count > 0 ? 2 : 1;
             mesh.SetTriangles(lists[0], 0);
@@ -710,7 +733,6 @@ namespace SniperDuel.EditorTools
         static void FillContent(GameContent c)
         {
             c.rifleSkins = HeroCatalog.All.Select(h => new RifleSkin { id = h.Id, material = Load<Material>($"{Pack}/Materials/Rifle_{h.Name}.mat"), color = Accent($"{Pack}/Weapons/Textures/SniperRifle_{h.Name}_C.png") }).ToList();
-            c.riflePrefab = Prefab("Weapons/SniperRifle_Rook");
             c.props = new List<PropArt>
             {
                 Prop("crate", "Crate", Surface.Wood), Prop("sandbags", "Sandbags", Surface.Sand),
@@ -956,15 +978,11 @@ namespace SniperDuel.EditorTools
         /// <summary>The pack's rifle as one plain mesh in gun space, its stub of a stock drawn out to full length.</summary>
         internal static void BuildScout()
         {
-            var go = Object.Instantiate(HeroLibrary.Prefab(HeroCatalog.DefaultHeroId));
+            var go = PackRifle(out var skin, out var weapon, out var toGun);
             try
             {
-                var m = go.GetComponent<HeroModel>();
-                var skin = (SkinnedMeshRenderer)m.rifle.First(r => r.name.EndsWith("LOD0"));
                 var mesh = new Mesh { name = "Scout" };
                 skin.BakeMesh(mesh, true);
-                Quaternion toGun = Quaternion.Inverse(m.muzzle.localRotation);
-                Transform weapon = m.muzzle.parent;
                 const float hand = -0.13f;
                 var v = mesh.vertices;
                 var n = mesh.normals;

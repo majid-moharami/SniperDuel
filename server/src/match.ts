@@ -720,7 +720,7 @@ function endMatch(state: DuelState, dispatcher: nkruntime.MatchDispatcher, nk: n
     for (let i = 0; i < state.order.length; i++) {
         const p = state.players[state.order[i]];
         rewards[p.userId] = p.isBot
-            ? { coins: 0, gems: 0, trophies: 0, streak: 0, stats: p.stats }
+            ? noReward(p.stats)
             : grantMatchRewards(nk, logger, p.userId, p.displayName, p.userId === winnerId, state.isBotMatch, p.stats, matchId);
     }
     state.phase = Phase.MATCH_END;

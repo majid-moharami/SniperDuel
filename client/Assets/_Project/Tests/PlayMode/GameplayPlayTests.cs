@@ -7,6 +7,7 @@ using SniperDuel.Content;
 using SniperDuel.Gameplay;
 using SniperDuel.Meta;
 using SniperDuel.Protocol;
+using SniperDuel.Rules;
 using SniperDuel.UI;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -185,7 +186,7 @@ namespace SniperDuel.Tests
             try
             {
                 var profile = app.Meta.Profile;
-                int trophies = profile.Trophies = 50, played = profile.Matches;
+                int trophies = profile.Trophies = 250, played = profile.Matches;
                 SniperDuel.Bot.BotRoster.Skill = 0.5f;
                 typeof(GameApp).GetMethod("Play", Hidden).Invoke(app, null);
                 float guard = Time.realtimeSinceStartup + 10f;
@@ -226,6 +227,114 @@ namespace SniperDuel.Tests
             Assert.AreEqual(1f, Time.timeScale, 0.001f);
             yield return new WaitForSecondsRealtime(1.8f);
             Assert.IsFalse(told, "a duel that is gone hears nothing");
+        }
+
+        static T Field<T>(object of, string name) => (T)of.GetType().GetField(name, Hidden).GetValue(of);
+
+        /// <summary>A duel with one side to move first, run up to that side's shooting turn.</summary>
+        static IEnumerator ShootingTurnOf(GameApp app, string who)
+        {
+            app.StartPractice();
+            app.OfflineHost.Authority.FirstShooter = who;
+            Time.timeScale = 4f;
+            float guard = Time.realtimeSinceStartup + 30f;
+            while (Time.realtimeSinceStartup < guard)
+            {
+                var last = app.CurrentMatch.Last;
+                if (last != null && last.State == MatchStates.HidingPhase && last.Timer < 1f) Time.timeScale = 1f;
+                if (last != null && last.State == MatchStates.AimingShootingPhase) break;
+                yield return null;
+            }
+            Time.timeScale = 1f;
+            Assert.AreEqual(who, app.OfflineHost.Authority.ShooterId);
+        }
+
+        /// <summary>Reported from the phone: the view crept for a moment when the turn began, without a finger on the screen.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator TheAimStandsStillUntilAFingerMovesIt()
+        {
+            var app = GameApp.Instance != null ? GameApp.Instance : new GameObject("GameApp").AddComponent<GameApp>();
+            yield return null;
+            yield return ShootingTurnOf(app, "local");
+            var rig = Object.FindFirstObjectByType<CameraRig>();
+            float guard = Time.realtimeSinceStartup + 3f;
+            while (rig.CurrentView != CameraRig.View.Scope && Time.realtimeSinceStartup < guard) yield return null;
+            Assert.AreEqual(CameraRig.View.Scope, rig.CurrentView);
+            yield return null;
+            var at = rig.transform.position;
+            var aim = rig.transform.rotation;
+            float end = Time.time + 1.5f;
+            while (Time.time < end)
+            {
+                yield return null;
+                Assert.Less((rig.transform.position - at).magnitude, 0.0005f, "the eye moved");
+                Assert.Less(Quaternion.Angle(rig.transform.rotation, aim), 0.02f, "the aim moved");
+            }
+        }
+
+        /// <summary>Reported from the phone: the red line hung in the air while the enemy was still running to their place.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator TheEnemyLaserAlwaysLeavesTheirRifle()
+        {
+            var app = GameApp.Instance != null ? GameApp.Instance : new GameObject("GameApp").AddComponent<GameApp>();
+            yield return null;
+            yield return ShootingTurnOf(app, "bot");
+            var match = app.CurrentMatch;
+            var beam = Field<LineRenderer>(Field<AimLaser>(match, "enemyLaser"), "line");
+            var enemy = (CharacterAvatar)match.GetType().GetProperty("EnemyAvatar", Hidden).GetValue(match);
+            int seen = 0;
+            float worst = 0f, bent = 0f, end = Time.time + 3f;
+            while (Time.time < end && match != null && match.Last.State == MatchStates.AimingShootingPhase)
+            {
+                yield return null;
+                if (!beam.enabled) continue;
+                seen++;
+                Assert.IsTrue(enemy.RifleUp, "no laser before the rifle is up");
+                worst = Mathf.Max(worst, (beam.GetPosition(0) - enemy.MuzzlePosition).magnitude);
+                bent = Mathf.Max(bent, Vector3.Angle(beam.GetPosition(1) - beam.GetPosition(0), beam.GetPosition(0) - enemy.ChestPosition));
+            }
+            Debug.Log($"[SniperDuel] enemy laser: {seen} frames, at most {worst * 100f:0.0} cm from the muzzle, {bent:0} degrees off the body line");
+            Assert.Greater(seen, 20);
+            Assert.Less(worst, 0.05f);
+        }
+
+        /// <summary>Whatever stands behind the hero, the player hiding must see them.</summary>
+        [UnityTest, Timeout(120000)]
+        public IEnumerator TheHidingPlayerIsNeverBehindTheirOwnCover()
+        {
+            var app = GameApp.Instance != null ? GameApp.Instance : new GameObject("GameApp").AddComponent<GameApp>();
+            yield return null;
+            typeof(GameApp).GetMethod("CloseStage", Hidden).Invoke(app, null);
+            yield return null;
+            var rig = Object.FindFirstObjectByType<CameraRig>();
+            foreach (string map in ArenaLayouts.All)
+            {
+                var obstacles = new MatchObstacles { Walls = ArenaLayouts.Walls(map), Props = ArenaLayouts.Props(map), Barrels = ArenaLayouts.Barrels(map) };
+                var arena = ArenaView.Create(GameContent.Load());
+                arena.Build(map, obstacles.Walls, obstacles.Barrels, obstacles.Props);
+                var hero = CharacterAvatar.Create(new PlayerState { UserId = "me", Side = 0, X = 0f, Z = -13f, Stance = Stances.Prone, CharacterId = "rook", WeaponId = "rifle_scout" }, GameContent.Load(), obstacles, DuelConfig.Default.FiringZ);
+                yield return new WaitForFixedUpdate();
+                int all = 0, blocked = 0;
+                foreach (string stance in new[] { Stances.Standing, Stances.Prone })
+                    for (float x = -5f; x <= 5f; x += 1f)
+                        for (float z = -18f; z <= -11f; z += 0.5f)
+                        {
+                            float px = x, pz = z;
+                            MoveRules.Resolve(DuelConfig.Default, 0, ref px, ref pz, obstacles.Walls, obstacles.Props, obstacles.Barrels);
+                            hero.Snap(px, pz); // the nearest place where one can stand
+                            hero.SetStance(stance, true);
+                            Physics.SyncTransforms();
+                            rig.FrameCover(hero);
+                            rig.SnapNow();
+                            all++;
+                            if (Physics.Linecast(rig.transform.position, hero.transform.position + Vector3.up * Mathf.Max(0.5f, hero.CurrentHeight * 0.75f), Layers.CoverMask)) blocked++;
+                        }
+                Object.Destroy(hero.gameObject);
+                Object.Destroy(arena.gameObject);
+                yield return null;
+                Assert.Greater(all, 100, map);
+                Assert.LessOrEqual(blocked / (float)all, 0.02f, $"{map}: {blocked} of {all} places");
+            }
         }
 
         [UnityTest]

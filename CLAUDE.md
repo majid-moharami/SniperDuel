@@ -14,13 +14,16 @@
 - Laser, bullets and bot shots all go through `ShotCaster`. Never add a second ray for any of them.
 - No cover takes more than three bullets and none stops one; nothing on screen may reveal where a hidden player is.
 - Sounds, music, textures, UI shapes and the app icon come from `tools/media` (`node verify.js` checks them). Change the generator, not the file.
+- The aim never moves by itself, and an enemy laser always leaves their rifle (`GameplayPlayTests` checks both). In the scope the camera cuts, it never glides.
+- After changing rewards, prices, levels or maps run `ProgressionTests`: something new must open all the time. Ads and purchases only through `Shop` (docs/MONETIZATION.md): no pay to win, no paid random boxes, no energy.
+- Every build writes what it is made of to `client/Logs/size_*.txt`. Keep the APK small: check it after adding art.
 - The repo is public: the art pack's models, textures and anything baked or rendered from them (portraits, map pictures, `Resources/Weapons`, `Resources/OutfitMaps`, `Baked`) are git-ignored. Don't commit them.
 
 ## Tooling
 - Unity: `F:\GameDev\Unity\Editors\6000.3.30f1\Editor\Unity.exe`
   - Setup/compile: `Unity.exe -batchmode -quit -nographics -projectPath client -executeMethod SniperDuel.EditorTools.ProjectSetup.RunBatch -logFile client/Logs/setup.log`
   - Tests: `Unity.exe -batchmode -force-d3d11 -projectPath client -runTests -testPlatform EditMode|PlayMode -testResults client/Logs/<name>.xml -logFile client/Logs/tests.log` (no `-quit` with `-runTests`; no `-nographics` for PlayMode: Unity crashes drawing lines without a device)
-  - Visual check: `-executeMethod SniperDuel.EditorTools.ProjectSetup.BuildWindowsDev`, then run the exe with `-sdAutoplay 60 -sdSpeed 2 -sdShots <dir>` (screenshots of menus, a duel and results). Add `-force-d3d11`: under D3D12 the player crashes while quitting. `-sdMenus` = menus only, `-sdHead` = head shots, to see the slow motion, `-sdMap <id>` = straight to a duel there.
+  - Visual check: `-executeMethod SniperDuel.EditorTools.ProjectSetup.BuildWindowsDev`, then run the exe with `-sdAutoplay 60 -sdSpeed 2 -sdShots <dir>` (screenshots of menus, a duel and results). Add `-force-d3d11`: under D3D12 the player crashes while quitting. `-sdMenus` = menus only, `-sdHead` = head shots, to see the slow motion, `-sdMap <id>` = straight to a duel there (two bots, so no buttons on screen), `-sdRanked` = a duel for rewards with level-up and crate.
 - Server: `cd server && npm test` (builds `build/index.js` and runs `test/simulate.js` against a mock Nakama). `docker compose up -d` needs Docker Desktop.
 - Python is not on PATH on this machine. Use Node or PowerShell for scripting.
 

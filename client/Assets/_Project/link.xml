@@ -1,0 +1,8 @@
+<linker>
+  <!-- Saves, messages and server answers are read by name, which the code stripper can't see. -->
+  <assembly fullname="SniperDuel.Core" preserve="all"/>
+  <assembly fullname="SniperDuel.Runtime" preserve="all"/>
+  <assembly fullname="Nakama" preserve="all"/>
+  <assembly fullname="NakamaRuntime" preserve="all" ignoreIfMissing="1"/>
+  <assembly fullname="Newtonsoft.Json" preserve="all"/>
+</linker>

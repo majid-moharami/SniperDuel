@@ -42,6 +42,10 @@ interface Stats {
     headshots: number;
     damage: number;
     coverBroken: number;
+    xp: number;
+    firstWinDay: number;                              // UTC day of the last first-win bonus
+    crateStars: number;
+    crateMisses: number;                              // crates opened since the last one with gear
     dailyDay: number;                                 // UTC day of the last daily claim, 0 = never
     dailyStreak: number;                              // position of that claim in the cycle, 1..7
     missionDay: number;                               // UTC day the two maps below belong to
@@ -96,6 +100,10 @@ interface ProfileDto {
     weaponLevels: { [weaponId: string]: number };
     unlockedHeroes: string[];
     unlockedSkins: string[];
+    xp: number;
+    firstWinDay: number;
+    crateStars: number;
+    crateMisses: number;
     dailyDay: number;
     dailyStreak: number;
     day: number;
@@ -121,8 +129,9 @@ function readPlayer(nk: nkruntime.Nakama, userId: string): PlayerData {
         stored[objects[i].key] = objects[i].value;
         versions[objects[i].key] = objects[i].version;
     }
-    const inventory = readInventory(stored[KEY_INVENTORY] || {});
-    return { loadout: readLoadout(stored[KEY_LOADOUT] || {}, inventory), inventory: inventory, stats: readStats(stored[KEY_STATS] || {}), versions: versions };
+    const inventory = readInventory(stored[KEY_INVENTORY] || {}), stats = readStats(stored[KEY_STATS] || {});
+    addFreeWeapons(inventory, levelOf(stats.xp));
+    return { loadout: readLoadout(stored[KEY_LOADOUT] || {}, inventory), inventory: inventory, stats: stats, versions: versions };
 }
 
 // The read* functions fill in whatever an older (or missing) stored object lacks, so they also define the defaults.
@@ -146,6 +155,15 @@ function readInventory(s: Partial<Inventory>): Inventory {
     const storedGear = s.unlockedGear || [];
     for (let i = 0; i < storedGear.length; i++) if (Object.prototype.hasOwnProperty.call(GEAR, storedGear[i])) addUnique(gear, storedGear[i]);
     return { unlockedWeapons: weapons, weaponLevels: levels, unlockedHeroes: heroes, unlockedSkins: skins, unlockedOutfits: outfits, unlockedGear: gear };
+}
+
+/** Rifles without a price belong to everybody who has reached their level. */
+function addFreeWeapons(inventory: Inventory, level: number) {
+    for (const id in WEAPONS) {
+        if (WEAPONS[id].price > 0 || WEAPONS[id].openLevel > level || inventory.unlockedWeapons.indexOf(id) >= 0) continue;
+        inventory.unlockedWeapons.push(id);
+        inventory.weaponLevels[id] = 0;
+    }
 }
 
 /** Splits 'hero:style'; null when either half is unknown. */
@@ -200,7 +218,11 @@ function readStats(s: Partial<Stats>): Stats {
     return {
         trophies: trophies, bestTrophies: Math.max(trophies, s.bestTrophies || 0), wins: s.wins || 0, matches: s.matches || 0,
         winStreak: s.winStreak || 0, bestStreak: Math.max(s.winStreak || 0, s.bestStreak || 0),
-        shots: s.shots || 0, hits: s.hits || 0, headshots: s.headshots || 0, damage: s.damage || 0, coverBroken: s.coverBroken || 0, dailyDay: s.dailyDay || 0, dailyStreak: s.dailyStreak || 0,
+        shots: s.shots || 0, hits: s.hits || 0, headshots: s.headshots || 0, damage: s.damage || 0, coverBroken: s.coverBroken || 0,
+        // Players from before there were levels start at what their duels would have earned.
+        xp: s.xp === undefined ? (s.wins || 0) * REWARDS.winXp + ((s.matches || 0) - (s.wins || 0)) * REWARDS.lossXp : s.xp,
+        firstWinDay: s.firstWinDay || 0, crateStars: s.crateStars || 0, crateMisses: s.crateMisses || 0,
+        dailyDay: s.dailyDay || 0, dailyStreak: s.dailyStreak || 0,
         missionDay: today, missionProgress: progress, missionClaimed: claimed,
     };
 }
@@ -302,6 +324,10 @@ function buildProfile(nk: nkruntime.Nakama, userId: string): ProfileDto {
         weaponLevels: p.inventory.weaponLevels,
         unlockedHeroes: p.inventory.unlockedHeroes,
         unlockedSkins: p.inventory.unlockedSkins,
+        xp: p.stats.xp,
+        firstWinDay: p.stats.firstWinDay,
+        crateStars: p.stats.crateStars,
+        crateMisses: p.stats.crateMisses,
         dailyDay: p.stats.dailyDay,
         dailyStreak: p.stats.dailyStreak,
         day: p.stats.missionDay,
@@ -357,6 +383,7 @@ function rpcBuyWeapon(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
     if (!weapon) throw error('unknown weapon', 3);
     updatePlayer(nk, logger, ctx.userId!, p => {
         if (p.inventory.unlockedWeapons.indexOf(weapon.id) >= 0) throw error('already owned', 6);
+        if (levelOf(p.stats.xp) < weapon.openLevel) throw error('level too low', 9);
         p.inventory.unlockedWeapons.push(weapon.id);
         p.inventory.weaponLevels[weapon.id] = 0;
         return { inventory: true, wallet: costOf({ coins: weapon.price, gems: 0 }), metadata: { reason: 'buy_weapon', weaponId: weapon.id } };
@@ -440,6 +467,38 @@ function rpcClaimMission(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
         throw error('not one of today\'s missions', 3);
     });
     return JSON.stringify(buildProfile(nk, ctx.userId!));
+}
+
+/** Opens a full supply crate. Returns the profile with what was in it. */
+function rpcOpenCrate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, _payload: string): string {
+    requireUser(ctx);
+    let found: CrateContent = { coins: 0, gems: 0, gear: '' };
+    updatePlayer(nk, logger, ctx.userId!, p => {
+        if (p.stats.crateStars < CRATE.stars) throw error('crate not full', 9);
+        found = rollCrate(p, Math.random);
+        p.stats.crateStars -= CRATE.stars;
+        p.stats.crateMisses = found.gear ? 0 : p.stats.crateMisses + 1;
+        if (found.gear) p.inventory.unlockedGear.push(found.gear);
+        return { stats: true, inventory: true, wallet: { coins: found.coins, gems: found.gems }, metadata: { reason: 'crate', gear: found.gear } };
+    });
+    const profile = buildProfile(nk, ctx.userId!) as ProfileDto & { crate?: CrateContent };
+    profile.crate = found;
+    return JSON.stringify(profile);
+}
+
+interface CrateContent { coins: number; gems: number; gear: string; }
+
+/** Draws in a fixed order: coins, gems, gear. Gear is one the player lacks and that costs coins. */
+function rollCrate(p: PlayerData, random: () => number): CrateContent {
+    const between = (a: number, b: number) => a + Math.floor(random() * (b - a + 1));
+    const c: CrateContent = { coins: between(CRATE.coinsMin / 10, CRATE.coinsMax / 10) * 10, gems: 0, gear: '' };
+    if (random() < CRATE.gemChance) c.gems = between(CRATE.gemsMin, CRATE.gemsMax);
+    if (random() < CRATE.gearChance || p.stats.crateMisses >= CRATE.gearSureAfter) {
+        const open = Object.keys(GEAR).filter(id => GEAR[id].gems === 0 && p.inventory.unlockedGear.indexOf(id) < 0);
+        if (open.length > 0) c.gear = open[Math.floor(random() * open.length)];
+        else c.coins += CRATE.noGearLeftCoins;
+    }
+    return c;
 }
 
 function rpcSetName(ctx: nkruntime.Context, _logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
@@ -557,15 +616,19 @@ function rpcSetProfile(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
     return JSON.stringify(buildProfile(nk, ctx.userId!));
 }
 
+function noReward(stats: MatchStats): Reward {
+    return { coins: 0, gems: 0, trophies: 0, streak: 0, firstWin: 0, xp: 0, level: 0, levelsUp: 0, levelCoins: 0, levelGems: 0, stars: 0, stats: stats };
+}
+
 /** Grants rewards once per match, server-side only. Returns what was granted for the MATCH_OVER message. */
 function grantMatchRewards(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string, username: string, won: boolean, vsBot: boolean, stats: MatchStats, matchId: string | undefined): Reward {
     const base = vsBot ? (won ? REWARDS.botWin : REWARDS.botLoss) : (won ? REWARDS.pvpWin : REWARDS.pvpLoss);
-    let reward: Reward = { coins: 0, gems: 0, trophies: 0, streak: 0, stats: stats };
+    let reward = noReward(stats);
     let trophies = 0;
     try {
         updatePlayer(nk, logger, userId, p => {
             const s = p.stats;
-            const trophyDelta = Math.max(-s.trophies, base.trophies);
+            const trophyDelta = Math.max(-s.trophies, won ? base.trophies : lossTrophies(base.trophies, s.trophies));
             s.trophies += trophyDelta;
             s.matches += 1;
             if (won) s.wins += 1;
@@ -582,13 +645,27 @@ function grantMatchRewards(nk: nkruntime.Nakama, logger: nkruntime.Logger, userI
 
             const bonus = won ? Math.min(REWARDS.winStreakBonusMax, REWARDS.winStreakBonus * (s.winStreak - 1)) : 0;
             const coins = Math.round(base.coins * (1 + bonus)) + REWARDS.coinsPerHeadshot * stats.headshots;
-            reward = { coins: coins, gems: gems, trophies: trophyDelta, streak: s.winStreak, stats: stats };
+            const today = utcDayNumber();
+            const firstWin = won && s.firstWinDay < today ? REWARDS.firstWinCoins : 0;
+            if (firstWin > 0) s.firstWinDay = today;
+            const stars = Math.min(CRATE.maxStars - s.crateStars, won ? CRATE.winStars : CRATE.lossStars);
+            s.crateStars += stars;
+
+            const before = levelOf(s.xp), xp = (won ? REWARDS.winXp : REWARDS.lossXp) + REWARDS.headshotXp * stats.headshots;
+            s.xp += xp;
+            const level = levelOf(s.xp), up: Price = { coins: 0, gems: 0 };
+            for (let l = before + 1; l <= level; l++) { up.coins += levelReward(l).coins; up.gems += levelReward(l).gems; }
+
+            reward = {
+                coins: coins, gems: gems, trophies: trophyDelta, streak: s.winStreak, firstWin: firstWin, xp: xp, level: level, levelsUp: level - before,
+                levelCoins: up.coins, levelGems: up.gems, stars: stars, stats: stats,
+            };
             trophies = s.trophies;
-            return { stats: true, wallet: { coins: coins, gems: gems }, metadata: { reason: 'match_reward', matchId: matchId, won: won } };
+            return { stats: true, wallet: { coins: coins + firstWin + up.coins, gems: gems + up.gems }, metadata: { reason: 'match_reward', matchId: matchId, won: won } };
         });
     } catch (e) {
         logger.error('Reward grant failed for %s: %s', userId, String((e as any).message || e));
-        return { coins: 0, gems: 0, trophies: 0, streak: 0, stats: stats };
+        return noReward(stats);
     }
     try {
         nk.leaderboardRecordWrite(LEADERBOARD_TROPHIES, userId, username, trophies, 0, undefined, nkruntime.OverrideOperator.SET);

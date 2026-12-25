@@ -4,15 +4,16 @@ using UnityEngine;
 namespace SniperDuel.Gameplay
 {
     /// <summary>
-    /// Sight line of the active shooter. It is drawn with the bullet's own trace: bright up to the first surface,
-    /// faint through cover, and the dot sits where a shot fired now would end.
+    /// Sight line of the active shooter. The bullet's own trace decides where it ends: bright up to the first surface,
+    /// faint through cover, and the dot sits where a shot fired now would end. It leaves the tip of the barrel, which
+    /// is read every frame after the hero took its pose, so beam and rifle never come apart.
     /// </summary>
     public sealed class AimLaser : MonoBehaviour
     {
         LineRenderer line, through;
         Transform dot, mark;
         Vector3 origin, dir, targetOrigin, targetDir;
-        Vector3? muzzle;
+        CharacterAvatar shooter;
         string owner;
         bool smooth, showBeam = true, shown;
         float hideAt;
@@ -59,13 +60,13 @@ namespace SniperDuel.Gameplay
         /// <param name="ownerId">Whose rifle it is; their own body doesn't stop the beam.</param>
         /// <param name="interpolate">true for remote aim updates (10-20 Hz), false for the local shooter and for a shot.</param>
         /// <param name="beam">false hides the line and keeps only the dot (the beam would fill a scope view from the eye).</param>
-        /// <param name="from">Rifle muzzle; the beam becomes visible next to it.</param>
-        public void Show(string ownerId, Vector3 eye, Vector3 direction, bool interpolate, bool beam = true, Vector3? from = null)
+        /// <param name="from">Whose rifle the beam leaves. It is drawn only while that rifle is up and aimed.</param>
+        public void Show(string ownerId, Vector3 eye, Vector3 direction, bool interpolate, bool beam = true, CharacterAvatar from = null)
         {
             owner = ownerId;
             targetOrigin = eye;
             targetDir = direction.normalized;
-            muzzle = from;
+            shooter = from;
             if (!shown || !interpolate)
             {
                 origin = targetOrigin;
@@ -82,23 +83,36 @@ namespace SniperDuel.Gameplay
         public void Hide()
         {
             shown = false;
+            shooter = null;
+            Conceal();
+        }
+
+        void Conceal()
+        {
             line.enabled = through.enabled = false;
             dot.gameObject.SetActive(false);
             mark.gameObject.SetActive(false);
+        }
+
+        void Update()
+        {
+            if (!shown) return;
+            float t = smooth ? 1f - Mathf.Exp(-24f * Time.deltaTime) : 1f;
+            origin = Vector3.Lerp(origin, targetOrigin, t);
+            dir = Vector3.Slerp(dir, targetDir, t);
+            // The rifle follows the smoothed line, not the 12 updates a second it is made of.
+            if (shooter != null) shooter.AimWeapon(dir);
         }
 
         void LateUpdate()
         {
             if (!shown) return;
             if (hideAt > 0f && Time.time > hideAt) { Hide(); return; }
-            float t = smooth ? 1f - Mathf.Exp(-24f * Time.deltaTime) : 1f;
-            origin = Vector3.Lerp(origin, targetOrigin, t);
-            dir = Vector3.Slerp(dir, targetDir, t);
+            if (shooter != null && !shooter.RifleUp) { Conceal(); return; }
 
             var hit = ShotCaster.Probe(origin, dir, owner);
             bool pierces = (hit.First - hit.Point).sqrMagnitude > 0.0025f;
-            // Start beside the muzzle but stay exactly on the bullet's path.
-            Vector3 start = muzzle.HasValue ? origin + dir * Mathf.Max(0f, Vector3.Dot(muzzle.Value - origin, dir)) : origin;
+            Vector3 start = shooter != null ? shooter.MuzzlePosition : origin;
             line.enabled = showBeam;
             line.SetPosition(0, start);
             line.SetPosition(1, hit.First);

@@ -100,7 +100,7 @@ namespace SniperDuel.Tests
             Assert.AreEqual(gems + 10, p.Gems);
             Assert.AreEqual(120, Economy.ApplyMatch(p, true, 100, 0, stats).Coins);
             p.Trophies = 5;
-            Assert.AreEqual(-5, Economy.ApplyMatch(p, false, 20, -20, null).Trophies, "never below zero");
+            Assert.AreEqual(0, Economy.ApplyMatch(p, false, 20, -20, null).Trophies, "beginners lose nothing");
             Assert.AreEqual(0, p.WinStreak);
             p.Trophies = 195;
             Assert.AreEqual(0, Economy.ApplyMatch(p, true, 100, 30, null).Gems, "a league pays once");

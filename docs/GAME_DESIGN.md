@@ -41,20 +41,20 @@ Nothing marks where the defender is. The shooter has to see them, or guess from 
 - A barrel stops the bullet and explodes. When one goes up out of view, the player gets a banner, a direction arc, a sound and vibration.
 
 ### Rifles
-| id | damage | head | hole (m) | bullets | keeps per layer | cycle | scope fov | coins |
-|---|---|---|---|---|---|---|---|---|
-| `rifle_scout` | 40 | 2.0x | 0.25 | 3 | 75% | 0.6 s | 14 | 0 |
-| `rifle_ranger` | 34 | 2.0x | 0.22 | 4 | 70% | 0.5 s | 17 | 400 |
-| `rifle_viper` | 28 | 1.8x | 0.18 | 5 | 65% | 0.4 s | 20 | 700 |
-| `rifle_breaker` | 55 | 1.6x | 0.42 | 2 | 90% | 1.1 s | 18 | 1200 |
-| `rifle_ghost` | 33 | 2.2x | 0.17 | 4 | 75% | 0.55 s | 13 | 1500 |
-| `rifle_hawk` | 36 | 2.6x | 0.16 | 3 | 65% | 0.8 s | 9 | 1800 |
-| `rifle_falcon` | 31 | 2.0x | 0.2 | 5 | 70% | 0.42 s | 15 | 2200 |
-| `rifle_longbow` | 48 | 2.0x | 0.28 | 2 | 75% | 0.9 s | 12 | 2600 |
-| `rifle_titan` | 62 | 1.5x | 0.5 | 2 | 85% | 1.3 s | 19 | 3200 |
-| `rifle_arc` | 45 | 1.5x | 0.12 | 2 | 100% | 1.2 s | 13 | 4000 |
-| `rifle_glacier` | 40 | 2.3x | 0.24 | 3 | 85% | 0.7 s | 10 | 5200 |
-| `rifle_dragon` | 36 | 2.0x | 0.3 | 5 | 80% | 0.5 s | 14 | 6500 |
+| id | damage | head | hole (m) | bullets | keeps per layer | cycle | scope fov | coins | opens at level |
+|---|---|---|---|---|---|---|---|---|---|
+| `rifle_scout` | 40 | 2.0x | 0.25 | 3 | 75% | 0.6 s | 14 | 0 | 1 |
+| `rifle_ranger` | 34 | 2.0x | 0.22 | 4 | 70% | 0.5 s | 17 | 0 | 2 |
+| `rifle_viper` | 28 | 1.8x | 0.18 | 5 | 65% | 0.4 s | 20 | 700 | 4 |
+| `rifle_breaker` | 55 | 1.6x | 0.42 | 2 | 90% | 1.1 s | 18 | 1200 | 6 |
+| `rifle_ghost` | 33 | 2.2x | 0.17 | 4 | 75% | 0.55 s | 13 | 1500 | 8 |
+| `rifle_hawk` | 36 | 2.6x | 0.16 | 3 | 65% | 0.8 s | 9 | 1800 | 10 |
+| `rifle_falcon` | 31 | 2.0x | 0.2 | 5 | 70% | 0.42 s | 15 | 2200 | 12 |
+| `rifle_longbow` | 48 | 2.0x | 0.28 | 2 | 75% | 0.9 s | 12 | 2600 | 14 |
+| `rifle_titan` | 62 | 1.5x | 0.5 | 2 | 85% | 1.3 s | 19 | 3200 | 17 |
+| `rifle_arc` | 45 | 1.5x | 0.12 | 2 | 100% | 1.2 s | 13 | 4000 | 20 |
+| `rifle_glacier` | 40 | 2.3x | 0.24 | 3 | 85% | 0.7 s | 10 | 5200 | 24 |
+| `rifle_dragon` | 36 | 2.0x | 0.3 | 5 | 80% | 0.5 s | 14 | 6500 | 28 |
 
 Five upgrade levels, each +8% damage and +5% hole size.
 
@@ -119,10 +119,25 @@ The layouts (walls, props, barrels) are the tables in `ArenaLayouts.cs` and `are
 - `PlayerState` gains `frags`, `smokes`, `medkits` (charges left).
 - `STATE_SYNC` gains `suddenDeath: boolean`, `smokeLeft: number` (always), and `props: PropState[]` (full sync only). `PropState = { propId, kind, side, x, z, yaw, hp, maxHp, broken }`.
 - Every accepted `USE_GADGET` and every detonation is followed by a normal (non-full) `STATE_SYNC` broadcast.
-- `MATCH_OVER.rewards[userId]` gains `gems`, `streak`, and `stats: { shots, hits, headshots, damage, coverBroken }`.
+- `MATCH_OVER.rewards[userId]` gains `gems`, `streak`, `firstWin`, `xp`, `level`, `levelsUp`, `levelCoins`, `levelGems`, `stars` (the coins and gems of the last ones come on top of `coins` and `gems`), and `stats: { shots, hits, headshots, damage, coverBroken }`.
 
 ## Economy
-Two currencies. **Coins** come from playing. **Gems** come from daily rewards, missions and league promotions. There are no real-money purchases yet: the prices leave room for them, but nothing that affects a duel can be bought with gems.
+Two currencies. **Coins** come from playing. **Gems** come from daily rewards, missions and league promotions. There are no real-money purchases yet ([MONETIZATION.md](MONETIZATION.md) has the plan); nothing that affects a duel can be bought with gems.
+
+### What keeps coming
+Something new must come up all the time, most of all in the first 30 duels. Four tracks run side by side and rarely pay out in the same duel: **levels** open rifles, **trophies** open maps, the **supply crate** fills every three or four duels, and **missions and daily rewards** give a reason to come back tomorrow. `ProgressionTests.SomethingNewOpensAllTheTime` plays a typical player (55% wins, 8 duels a day) and fails when more than 3 duels in a row bring nothing at the start, or more than 4 later.
+
+### Player level
+A ranked duel gives XP: 100 for a win, 50 for a loss, 10 per head shot. XP never goes down. From level n to n+1 takes `min(600, 50 + 50n)` XP. Reaching level n pays `min(300, 40 + 20n)` coins, and every fifth level 10 gems more. A rifle can be bought from its level on (table above); one without a price arrives by itself. Rifles bought before there were levels stay. Profiles from that time start with the XP their duels would have given.
+
+### Supply crate
+A win gives 2 stars, a loss 1. Five stars open a crate, up to three full ones can wait. Contents: always 80 to 160 coins; 30% also 3 to 6 gems; 20% also a piece of gear the player lacks (coin-priced ones only), for certain when the four crates before had none. A player who owns all of it gets 200 coins instead. The shares are written on the crate. It is never sold.
+
+### Kind to beginners
+- The first win of each UTC day pays 100 coins more.
+- A lost duel costs no trophies below 100 and half below 200.
+- The very first duel is against the easiest rival, on the first map, and the player shoots first. The first two duels explain what to do.
+- Two losses in a row make the next rival clearly weaker.
 
 ### Match rewards
 Base values stay as in `REWARDS`. Added: `+5` coins per headshot; win streak bonus `+10%` of base coins per consecutive win after the first, at most `+50%` (streak counted including this win; a loss resets it). Rounded.
@@ -171,7 +186,7 @@ Three per UTC day. With `d = dayNumber`, take the pool entries at indexes `d % 6
 
 ### Profile JSON (`get_profile` and every RPC that changes it)
 ```
-{ displayName, coins, gems, trophies, bestTrophies, wins, matches, winStreak,
+{ displayName, coins, gems, trophies, bestTrophies, wins, matches, winStreak, xp, firstWinDay, crateStars, crateMisses,
   weaponId, characterId, skinId,
   unlockedWeapons: string[], weaponLevels: {id: level}, unlockedHeroes: string[], unlockedSkins: string[],
   bestStreak, shots, hits, headshots, damage, coverBroken,             // lifetime totals
@@ -181,7 +196,7 @@ Three per UTC day. With `d = dayNumber`, take the pool entries at indexes `d % 6
 ```
 
 ### RPCs
-Existing: `get_profile`, `equip_loadout`, `buy_weapon`, `upgrade_weapon`, `create_bot_match`. New: `buy_hero {characterId}`, `buy_skin {skinId}`, `buy_outfit {outfitId}`, `wear_outfit {outfitId}`, `buy_gear {gearId}`, `wear_gear {characterId, gear}`, `set_profile {frameId, titleId, bannerId, avatarId}`, `claim_daily`, `claim_mission {missionId}`, `set_name {displayName}` (3 to 16 letters, digits, spaces, `_` or `-`), `get_leaderboard {board: 'trophies'|'weekly_wins'}` returning `{ entries: [{ rank, userId, displayName, score }], own: entry | null }` (top 50).
+Existing: `get_profile`, `equip_loadout`, `buy_weapon`, `upgrade_weapon`, `create_bot_match`. New: `buy_hero {characterId}`, `buy_skin {skinId}`, `buy_outfit {outfitId}`, `wear_outfit {outfitId}`, `buy_gear {gearId}`, `wear_gear {characterId, gear}`, `set_profile {frameId, titleId, bannerId, avatarId}`, `claim_daily`, `open_crate` (the answer also has `crate: { coins, gems, gear }`), `claim_mission {missionId}`, `set_name {displayName}` (3 to 16 letters, digits, spaces, `_` or `-`), `get_leaderboard {board: 'trophies'|'weekly_wins'}` returning `{ entries: [{ rank, userId, displayName, score }], own: entry | null }` (top 50).
 
 Claims must not pay twice when two requests race: write the claimed flag with the storage object's version first, then pay.
 
@@ -196,7 +211,7 @@ Everything is generated by `tools/media`. Each rifle has its own shot (calibre, 
 
 ## Bots (client)
 
-Early releases will have few players, so PLAY starts a duel against a bot after a short search. It pays the bot-match rewards (win 60 coins, +15 trophies; loss 15 coins, -10 trophies). Leaving counts as a loss. PRACTICE pays 40 or 10 coins and stakes no trophies.
+Early releases will have few players, so PLAY starts a duel against a bot after a short search. It pays the bot-match rewards (win 60 coins, +15 trophies; loss 15 coins, -10 trophies). Leaving counts as a loss. PRACTICE pays 40 or 10 coins, stakes no trophies and gives no XP or stars.
 
 - **Fair:** a bot aims at where it last saw the player. Out of sight, it guesses from there and shoots through the cover around it. It needs 0.28 to 0.9 s to react. Its rifle is never upgraded further than the player's.
 - **Adaptive:** skill runs from 0 to 1, starts at 0.1, rises 0.08 per win and falls 0.07 per loss (saved on the device). It sets aim error, reaction, thinking time, use of cover, barrels and gadgets. See `BotProfile`.

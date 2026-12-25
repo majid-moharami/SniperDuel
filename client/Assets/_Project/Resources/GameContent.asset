@@ -87,7 +87,6 @@ MonoBehaviour:
   - id: marshal
     material: {fileID: 2100000, guid: bba0b1bb9133330468a32f6ab93e15c7, type: 2}
     color: {r: 0.76744455, g: 0.57598877, b: 0.30191895, a: 1}
-  riflePrefab: {fileID: 1516141777135984325, guid: 0b87bef3bb15d81488f070f3bac713cb, type: 3}
   props:
   - kind: crate
     whole: {fileID: 6941009665186866013, guid: 9cf32440c12944148b0c2558922b4577, type: 3}

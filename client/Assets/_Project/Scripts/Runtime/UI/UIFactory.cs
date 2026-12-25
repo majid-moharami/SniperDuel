@@ -747,23 +747,31 @@ namespace SniperDuel.UI
     }
 
     /// <summary>Full-screen transparent drag surface. Gameplay reads and consumes the accumulated delta.</summary>
-    public sealed class DragSurface : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
+    public sealed class DragSurface : MonoBehaviour, IInitializePotentialDragHandler, IPointerDownHandler, IDragHandler, IPointerUpHandler
     {
+        int finger = int.MinValue;      // the one that aims; a second one resting on the glass must not pull along
+
         Vector2 accumulated, from;
         float since;
         bool tapped;
         public bool IsHeld { get; private set; }
 
-        public void OnPointerDown(PointerEventData e) { IsHeld = true; from = e.position; since = Time.unscaledTime; }
+        /// <summary>Small corrections count from the first pixel.</summary>
+        public void OnInitializePotentialDrag(PointerEventData e) => e.useDragThreshold = false;
+        public void OnPointerDown(PointerEventData e) { if (IsHeld) return; finger = e.pointerId; IsHeld = true; from = e.position; since = Time.unscaledTime; }
         public void OnPointerUp(PointerEventData e)
         {
+            if (e.pointerId != finger) return;
             IsHeld = false;
             tapped = Time.unscaledTime - since < 0.3f && (e.position - from).magnitude < Mathf.Max(12f, Screen.dpi * 0.08f);
         }
 
         /// <summary>True once after a short touch that didn't move.</summary>
         public bool Tapped() { bool t = tapped; tapped = false; return t; }
-        public void OnDrag(PointerEventData e) => accumulated += e.delta;
+        public void OnDrag(PointerEventData e) { if (e.pointerId == finger) accumulated += e.delta; }
+
+        /// <summary>Aim with the thumb that just fired, as long as no other finger is aiming.</summary>
+        public void Add(Vector2 delta) { if (!IsHeld) accumulated += delta; }
 
         public Vector2 Consume()
         {

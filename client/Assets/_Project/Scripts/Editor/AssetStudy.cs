@@ -146,12 +146,8 @@ namespace SniperDuel.EditorTools
         /// <summary>Sizes of every rifle in gun space next to the art pack's, and where the shoulder and hands are when aiming.</summary>
         static void Measure()
         {
-            var go = Object.Instantiate(HeroLibrary.Prefab("rook"));
-            var m = go.GetComponent<HeroModel>();
-            Transform weapon = m.muzzle.parent;
-            Quaternion gunRot = m.muzzle.localRotation;
-            Vector3 Gun(Vector3 world) => Quaternion.Inverse(gunRot) * weapon.InverseTransformPoint(world);
-            var skin = (SkinnedMeshRenderer)m.rifle.First(r => r.name.EndsWith("LOD0"));
+            var go = ArtBuilder.PackRifle(out var skin, out var weapon, out var toGun);
+            Vector3 Gun(Vector3 world) => toGun * weapon.InverseTransformPoint(world);
             var mesh = new Mesh();
             skin.BakeMesh(mesh, true);
             var pts = mesh.vertices.Select(v => Gun(skin.transform.TransformPoint(v))).ToArray();
@@ -170,6 +166,9 @@ namespace SniperDuel.EditorTools
             Slices("pack", pts);
             foreach (string id in new[] { "rifle_viper", "rifle_breaker", "rifle_hawk", "rifle_longbow", "rifle_arc" })
                 Slices(id, RifleFactory.Create(id, null, null, null, out _).GetComponent<MeshFilter>().sharedMesh.vertices);
+            var m = Object.Instantiate(HeroLibrary.Prefab("rook")).GetComponent<HeroModel>();
+            go = m.gameObject;
+            weapon = m.muzzle.parent;
             foreach (string clip in new[] { "Aim_Idle", "Idle_Ready" })
             {
                 m.animator.runtimeAnimatorController.animationClips.First(k => k.name == clip).SampleAnimation(m.animator.gameObject, 0.3f);

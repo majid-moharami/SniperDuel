@@ -123,6 +123,8 @@ namespace SniperDuel.Gameplay
         float blinkTimer = 2f, blinkPhase = -1f;
         readonly Dictionary<string, float> expression = new Dictionary<string, float>();
 
+        /// <summary>The rifle has come up and points along the aim.</summary>
+        public bool AimReady => aimWeight > 0.95f;
         public bool Busy => hold || oneShotLeft > 0f;
         public string Playing => playing;
         /// <summary>Bones used for the hitboxes, so what you see is what you hit.</summary>
@@ -136,8 +138,15 @@ namespace SniperDuel.Gameplay
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             home = transform.localPosition;
-            // Imported bounds fit the standing pose; lying down, parts of the hero would be culled.
-            foreach (var r in GetComponentsInChildren<SkinnedMeshRenderer>(true)) r.updateWhenOffscreen = true;
+            // Imported bounds fit the standing pose; lying down, parts of the hero would be culled. Roomy bounds cost
+            // nothing, while updateWhenOffscreen would move every vertex of all three detail levels in every frame.
+            foreach (var r in GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                var b = r.localBounds;
+                b.Expand(2.4f);
+                r.localBounds = b;
+                r.updateWhenOffscreen = false;
+            }
         }
 
         /// <summary>Finds the bones while the model is still in its bind pose, with straight fingers.</summary>

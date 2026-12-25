@@ -70,7 +70,7 @@ namespace SniperDuel.UI
 
         public const float HeaderHeight = 176f, NavHeight = 168f;
 
-        public event Action PlayOnline, PlayPractice, CancelSearch;
+        public event Action PlayOnline, PlayPractice, CancelSearch, CrateWanted;
         public event Action<string> HostChanged;
 
         public MetaService Meta { get; private set; }
@@ -278,6 +278,7 @@ namespace SniperDuel.UI
         }
 
         public void OpenOutfits() { Open(Page.Heroes); ((HeroesPage)pages[Page.Heroes]).ShowOutfits(); }
+        public void OpenCrate() => CrateWanted?.Invoke();
         public void RaiseOnline() => PlayOnline?.Invoke();
         public void RaisePractice() => PlayPractice?.Invoke();
         public void SetHost(string host) { Host = host; HostChanged?.Invoke(host); }

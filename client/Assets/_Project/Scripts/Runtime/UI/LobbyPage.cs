@@ -15,7 +15,8 @@ namespace SniperDuel.UI
         Image map;
         AvatarView face;
         RawImage rifle;
-        GameObject gift, streakBox, freshMap;
+        GameObject gift, streakBox, freshMap, crateFull, firstWin;
+        Text crate;
 
         protected override void Build()
         {
@@ -24,6 +25,15 @@ namespace SniperDuel.UI
             var daily = UIFactory.RoundButton("Daily", Root, UIFactory.Danger, "icon_gift", () => Shell.Open(MenuShell.Page.Missions)).Box(1f, 1f, -UIFactory.Edge - 56f, -196f, 112f, 112f);
             gift = UIFactory.Badge(daily.transform);
             UIFactory.RoundButton("Outfits", Root, UIFactory.Sky, "icon_shirt", Shell.OpenOutfits).Box(1f, 1f, -UIFactory.Edge - 56f, -326f, 112f, 112f);
+
+            var supply = UIFactory.CardButton("Crate", Root, UIFactory.Surface, Shell.OpenCrate).Box(1f, 1f, -UIFactory.Edge - 62f, -474f, 124f, 158f);
+            UIFactory.Icon("color_crate", supply.transform, Color.white).Box(0.5f, 1f, 0f, -58f, 96f, 96f);
+            crate = UIFactory.Text("Count", supply.transform, "", 32).Fit(18).Bottom(14f, 42f, 8f, 8f);
+            crateFull = UIFactory.Badge(supply.transform);
+
+            var win = UIFactory.Pill("FirstWin", Root, UIFactory.Alpha(UIFactory.Ink, 0.75f)).Bottom(LoadoutY + 166f, 62f, 230f, 230f);
+            UIFactory.Amount(win.transform, "color_coin", $"FIRST WIN TODAY  +{Economy.FirstWinCoins}", 32, out _);
+            firstWin = win.gameObject;
 
             var box = UIFactory.Ribbon("Streak", Root, UIFactory.Danger).Box(0f, 1f, 190f, -52f, 330f, 78f);
             UIFactory.Icon("icon_flame", box.transform, UIFactory.Gold).Box(0f, 0.5f, 58f, 2f, 62f, 62f);
@@ -59,7 +69,7 @@ namespace SniperDuel.UI
             var practice = UIFactory.CardButton("Practice", Root, UIFactory.Sky, Shell.RaisePractice).Bottom(PlayY, PlayH, 7f, UIFactory.Edge, 0.77f, 1f);
             UIFactory.Icon("icon_target", practice.transform, Color.white).Box(0.5f, 0.5f, 0f, 26f, 104f, 104f);
             UIFactory.Text("Name", practice.transform, "PRACTICE", 32).Fit().Bottom(24f, 44f, 12f, 12f);
-            status = UIFactory.Note("Status", Root, "", 28, TextAnchor.MiddleCenter, Color.white).Bottom(412f, 36f, 40f, 40f);
+            status = UIFactory.Note("Status", Root, "", 28, TextAnchor.MiddleCenter, Color.white).Bottom(490f, 36f, 40f, 40f);
         }
 
         const float PlayY = 28f, PlayH = 206f, LoadoutY = PlayY + PlayH + UIFactory.Gap;
@@ -89,6 +99,10 @@ namespace SniperDuel.UI
             if (map.enabled) map.GetComponent<AspectRatioFitter>().aspectRatio = map.sprite.rect.width / map.sprite.rect.height;
             freshMap.SetActive(Meta.FreshMap != null);
             gift.SetActive(p.DailyReady);
+            bool full = p.CrateStars >= Crates.Stars;
+            crate.text = full ? "OPEN" : $"{p.CrateStars} / {Crates.Stars}";
+            crateFull.SetActive(full);
+            firstWin.SetActive(p.FirstWinReady);
             streakBox.SetActive(p.WinStreak > 1);
             streak.text = $"{p.WinStreak} WINS IN A ROW";
             status.text = !Shell.OnlineEnabled ? "" : Meta.Online ? "Connected" : "Not connected: showing your practice profile";

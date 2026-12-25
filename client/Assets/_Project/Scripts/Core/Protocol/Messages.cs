@@ -221,6 +221,13 @@ namespace SniperDuel.Protocol
         public int Trophies;
         public int Gems;
         public int Streak;
+        public int FirstWin;        // extra coins for the first win of the day, on top of Coins
+        public int Xp;
+        public int Level;           // after the duel; 0 = the duel paid nothing
+        public int LevelsUp;
+        public int LevelCoins;      // on top of Coins and Gems
+        public int LevelGems;
+        public int Stars;           // towards the supply crate
         public MatchStats Stats;
     }
 

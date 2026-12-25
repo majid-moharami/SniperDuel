@@ -9,11 +9,11 @@ namespace SniperDuel.Bot
 {
     /// <summary>
     /// Picks the next bot opponent. Skill follows the player's results: up after a win, down after a loss, so duels
-    /// stay close for beginners and for experts.
+    /// stay close for beginners and for experts. Losing twice in a row eases off faster: a third loss is when people quit.
     /// </summary>
     public static class BotRoster
     {
-        const string SkillKey = "sd.bot.skill", LastKey = "sd.bot.last";
+        const string SkillKey = "sd.bot.skill", LastKey = "sd.bot.last", LossesKey = "sd.bot.losses";
         public const float StartSkill = 0.1f;
 
         static readonly string[] Names =
@@ -28,8 +28,15 @@ namespace SniperDuel.Bot
             set => PlayerPrefs.SetFloat(SkillKey, Mathf.Clamp01(value));
         }
 
-        public static float NextSkill(float skill, bool won) => Mathf.Clamp(skill + (won ? 0.08f : -0.07f), 0.03f, 1f);
-        public static void Report(bool won) => Skill = NextSkill(Skill, won);
+        /// <param name="losses">Losses in a row, this one included.</param>
+        public static float NextSkill(float skill, bool won, int losses = 1) => Mathf.Clamp(skill + (won ? 0.08f : losses >= 2 ? -0.13f : -0.07f), 0.03f, 1f);
+
+        public static void Report(bool won)
+        {
+            int losses = won ? 0 : PlayerPrefs.GetInt(LossesKey, 0) + 1;
+            PlayerPrefs.SetInt(LossesKey, losses);
+            Skill = NextSkill(Skill, won, losses);
+        }
 
         public sealed class Rival
         {
@@ -40,13 +47,14 @@ namespace SniperDuel.Bot
 
         public static Rival Next(ProfileData player, System.Random rng)
         {
-            float skill = Mathf.Clamp01(Skill + ((float)rng.NextDouble() - 0.5f) * 0.12f);
+            // The very first duel is against the easiest rival there is.
+            float skill = player.Matches == 0 ? 0f : Mathf.Clamp01(Skill + ((float)rng.NextDouble() - 0.5f) * 0.12f);
             string lastName = PlayerPrefs.GetString(LastKey, "");
             string name = Pick(Names.Where(n => n != lastName).ToArray(), rng);
             PlayerPrefs.SetString(LastKey, name);
             var hero = Pick(HeroCatalog.All.Where(h => h.Id != player.CharacterId).ToArray(), rng);
-            // Beginners meet the basic rifle; after that anything, never upgraded beyond the player's own.
-            string weapon = skill < 0.25f ? WeaponCatalog.DefaultWeaponId : Pick(WeaponCatalog.All.Keys.OrderBy(k => k).ToArray(), rng);
+            // Beginners meet the basic rifle; after that any the player can have soon, never upgraded beyond the player's own.
+            string weapon = skill < 0.25f ? WeaponCatalog.DefaultWeaponId : Pick(WeaponCatalog.All.Values.Where(w => w.OpenLevel <= player.Level + 4).Select(w => w.Id).OrderBy(k => k).ToArray(), rng);
             int level = Mathf.Min(player.WeaponLevel(player.WeaponId), Mathf.RoundToInt(skill * WeaponCatalog.MaxUpgradeLevel));
             return new Rival
             {

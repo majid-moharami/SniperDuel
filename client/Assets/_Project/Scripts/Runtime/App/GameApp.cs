@@ -32,6 +32,7 @@ namespace SniperDuel.App
         HudScreen hud;
         VersusScreen versus;
         ResultScreen results;
+        CrateScreen crate;
         LobbyStage stage;
         readonly DuelConfig config = DuelConfig.Default;
 
@@ -76,17 +77,42 @@ namespace SniperDuel.App
             menu = MenuShell.Create(transform, Meta, content, nakama.Settings.onlineEnabled ? nakama.Settings.EffectiveHost : null);
             hud = HudScreen.Create(transform, content);
             versus = VersusScreen.Create(transform);
-            results = ResultScreen.Create(transform);
+            results = ResultScreen.Create(transform, menu.Thumbs);
+            crate = CrateScreen.Create(transform, Meta, menu.Thumbs);
 
+            menu.CrateWanted += () => crate.Show();
+            results.OpenCrate += () => crate.Show(() => results.RefreshCrate(Meta.Profile));
             menu.PlayPractice += StartPractice;
             menu.PlayOnline += Play;
             menu.CancelSearch += () => searchCts?.Cancel();
             menu.HostChanged += h => { nakama.Settings.EffectiveHost = h; ConnectQuietly(); };
-            results.PlayAgain += () => { var m = mode; results.Hide(); if (m == Mode.Play) { ShowMenu(); Play(); } else StartPractice(); };
-            results.BackToMenu += () => { mode = Mode.None; ShowMenu(); };
+            results.DoubleCoins += () => Shop.Ads.ShowRewarded("double_coins", seen =>
+            {
+                if (!seen) return;
+                adRules.AdShown(Time.realtimeSinceStartupAsDouble / 60);
+                results.Doubled(Meta.DoubleLastCoins());
+                Analytics.Log("rewarded_ad", ("placement", "double_coins"));
+            });
+            results.PlayAgain += () => Interlude(() => { var m = mode; results.Hide(); if (m == Mode.Play) { ShowMenu(); Play(); } else StartPractice(); });
+            results.BackToMenu += () => Interlude(() => { mode = Mode.None; ShowMenu(); });
 
+            if (!PlayerPrefs.HasKey(FirstDayKey)) PlayerPrefs.SetInt(FirstDayKey, Meta.Profile.Day);
+            Analytics.Log("session", ("version", Application.version), ("graphics", GraphicsQuality.Level), ("duels", Meta.Profile.Matches), ("level", Meta.Profile.Level));
             ShowMenu();
             ConnectQuietly();
+        }
+
+        const string FirstDayKey = "sd.firstDay";
+        readonly AdRules adRules = new AdRules();
+        float duelStarted;
+
+        /// <summary>Between two duels, never before the results have been seen.</summary>
+        void Interlude(Action next)
+        {
+            double now = Time.realtimeSinceStartupAsDouble / 60;
+            if (!Shop.Ads.InterstitialReady || !adRules.MayInterrupt(Meta.Profile, false, PlayerPrefs.GetInt(FirstDayKey), now)) { next(); return; }
+            adRules.AdShown(now);
+            Shop.Ads.ShowInterstitial(next);
         }
 
         static void EnsureLight()
@@ -113,7 +139,8 @@ namespace SniperDuel.App
         {
             var kb = UnityEngine.InputSystem.Keyboard.current;
             if (kb == null || !kb.escapeKey.wasPressedThisFrame) return;
-            if (results.gameObject.activeSelf) { Sfx.Ui("ui_back"); results.Back(); }
+            if (crate.gameObject.activeSelf) { Sfx.Ui("ui_back"); crate.Close(); }
+            else if (results.gameObject.activeSelf) { Sfx.Ui("ui_back"); results.Back(); }
             else if (menu.gameObject.activeSelf) { Sfx.Ui("ui_back"); menu.Back(); }
             else if (hud.gameObject.activeSelf) { Sfx.Ui("ui_back"); hud.Back(); }
         }
@@ -148,7 +175,7 @@ namespace SniperDuel.App
 
         public void StartPractice() => StartBotDuel(Mode.Practice);
 
-        void Play()
+        internal void Play()
         {
             if (nakama.Settings.onlineEnabled) StartOnline();
             else StartCoroutine(FindBotRival());
@@ -196,6 +223,7 @@ namespace SniperDuel.App
                 rival.Loadout = new DuelAuthority.Loadout { WeaponId = testWeapon };
             }
             offlineHost = OfflineMatchHost.Create(config, rng.Next(), test ? testMap ?? ArenaLayouts.All[rng.Next(ArenaLayouts.All.Length)] : PickMap(p, rng));
+            if (!test && p.Matches == 0) offlineHost.Authority.FirstShooter = "local"; // the first thing to do in this game is shoot
             offlineHost.Authority.RewardFor = (id, won, stats) => 
             {
                 if (id != "local" || test) return new Reward { Stats = stats };
@@ -257,6 +285,8 @@ namespace SniperDuel.App
         void BeginMatch(MatchSession session)
         {
             CloseStage();
+            duelStarted = Time.realtimeSinceStartup;
+            GraphicsQuality.StartMeasuring();
             hud.Profile = Meta.Profile;
             match = MatchController.Create(session, content, hud, cam, config);
             match.Ready += s =>
@@ -279,6 +309,11 @@ namespace SniperDuel.App
             Reward reward = null;
             msg.Rewards?.TryGetValue(me, out reward);
             bool won = msg.WinnerId == me;
+            adRules.DuelPlayed();
+            var (fps, worst) = GraphicsQuality.Measured();
+            Analytics.Log("duel", ("won", won), ("ranked", mode == Mode.Play), ("map", match.Last?.ArenaId), ("rounds", match.Last?.Round), ("seconds", Mathf.RoundToInt(Time.realtimeSinceStartup - duelStarted)),
+                ("skill", Math.Round(BotRoster.Skill, 2)), ("rifle", Meta.Profile.WeaponId), ("level", Meta.Profile.Level), ("trophies", Meta.Profile.Trophies),
+                ("fps", fps), ("worstFps", worst), ("graphics", GraphicsQuality.Level));
             EndMatch();
             Sfx.Scene(null);
             OpenStage();
@@ -287,6 +322,7 @@ namespace SniperDuel.App
             stage.Pose(won);
             cam.SnapNow();
             results.Show(msg, me, reward, p, Meta.FreshMap);
+            results.ShowDouble(Shop.Ads.RewardedReady && reward != null && reward.Xp > 0);
             RefreshOnline(); // the server already granted online rewards
         }
 

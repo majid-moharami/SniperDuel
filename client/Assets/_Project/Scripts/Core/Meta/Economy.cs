@@ -138,6 +138,10 @@ namespace SniperDuel.Meta
         public List<string> UnlockedGear = new List<string>();                    // for every hero
         public string FrameId = "steel", TitleId = "rookie", BannerId = "sky";
         public string AvatarId = "hero:" + HeroCatalog.DefaultHeroId;             // or "photo": a picture kept on this device
+        public int Xp = -1;                                                       // -1: a save from before there were levels
+        public int FirstWinDay;                                                   // day of the last first-win bonus
+        public int CrateStars, CrateMisses;                                       // misses: crates opened since the last one with gear
+        public CrateContent Crate;                                                // only in the answer to opening one
         public int DailyDay, DailyStreak, Day;
         public List<MissionState> Missions = new List<MissionState>();
 
@@ -156,6 +160,73 @@ namespace SniperDuel.Meta
             return true;
         }
         public bool DailyReady => Day > DailyDay;
+        public bool FirstWinReady => Day > FirstWinDay;
+        public int Level => Levels.Of(Xp);
+    }
+
+    public sealed class CrateContent
+    {
+        public int Coins, Gems;
+        public string Gear = "";
+    }
+
+    /// <summary>Player level. XP only ever grows, so a level is never lost. Same numbers as server/src/config.ts.</summary>
+    public static class Levels
+    {
+        public const int WinXp = 100, LossXp = 50, HeadshotXp = 10;
+
+        /// <summary>XP from this level to the next: quick at first, the same from level 11 on.</summary>
+        public static int ToNext(int level) => Math.Min(600, 50 + 50 * level);
+
+        public static int Of(int xp) => At(xp, out _);
+
+        /// <param name="into">XP already collected towards the next level.</param>
+        public static int At(int xp, out int into)
+        {
+            int level = 1;
+            while (xp >= ToNext(level)) { xp -= ToNext(level); level++; }
+            into = Math.Max(0, xp);
+            return level;
+        }
+
+        public static int Coins(int level) => Math.Min(300, 40 + 20 * level);
+        public static int Gems(int level) => level % 5 == 0 ? 10 : 0;
+
+        /// <summary>The next rifle a level opens, or null.</summary>
+        public static WeaponStats NextRifle(int level)
+        {
+            WeaponStats next = null;
+            foreach (var w in WeaponCatalog.All.Values) if (w.OpenLevel > level && (next == null || w.OpenLevel < next.OpenLevel)) next = w;
+            return next;
+        }
+    }
+
+    /// <summary>
+    /// Supply crate. Duels fill it with stars, five open it. Earned only, never sold, and its shares are shown in the game.
+    /// </summary>
+    public static class Crates
+    {
+        public const int Stars = 5, WinStars = 2, LossStars = 1, MaxStars = 15;
+        public const int CoinsMin = 80, CoinsMax = 160, GemsMin = 3, GemsMax = 6;
+        public const double GemChance = 0.3, GearChance = 0.2;
+        public const int GearSureAfter = 4;         // opened in a row without gear
+        public const int NoGearLeftCoins = 200;     // instead of gear when the player owns all of it
+
+        /// <summary>Draws in a fixed order: coins, gems, gear. Gear is one the player lacks and that costs coins.</summary>
+        public static CrateContent Roll(ProfileData p, Func<double> random)
+        {
+            int Between(int a, int b) => a + (int)Math.Floor(random() * (b - a + 1));
+            var c = new CrateContent { Coins = Between(CoinsMin / 10, CoinsMax / 10) * 10 };
+            if (random() < GemChance) c.Gems = Between(GemsMin, GemsMax);
+            if (random() < GearChance || p.CrateMisses >= GearSureAfter)
+            {
+                var open = new List<GearInfo>();
+                foreach (var g in GearCatalog.All) if (!g.InGems && !p.OwnsGear(g.Id)) open.Add(g);
+                if (open.Count > 0) c.Gear = open[(int)Math.Floor(random() * open.Count)].Id;
+                else c.Coins += NoGearLeftCoins;
+            }
+            return c;
+        }
     }
 
     /// <summary>
@@ -167,7 +238,7 @@ namespace SniperDuel.Meta
         // A duel against a bot, same numbers as REWARDS in server/src/config.ts. Practice stakes no trophies.
         public const int BotWinCoins = 60, BotLossCoins = 15, BotWinTrophies = 15, BotLossTrophies = -10;
         public const int PracticeWinCoins = 40, PracticeLossCoins = 10;
-        public const int StarterCoins = 500, StarterGems = 10, HeadshotCoins = 5;
+        public const int StarterCoins = 500, StarterGems = 10, HeadshotCoins = 5, FirstWinCoins = 100;
 
         public static readonly DailyReward[] Daily =
         {
@@ -219,7 +290,9 @@ namespace SniperDuel.Meta
             p.TitleId = ProfileItems.Title(p.TitleId).Id;
             p.BannerId = ProfileItems.Banner(p.BannerId).Id;
             p.BestStreak = Math.Max(p.BestStreak, p.WinStreak);
-            if (!p.UnlockedWeapons.Contains(WeaponCatalog.DefaultWeaponId)) p.UnlockedWeapons.Add(WeaponCatalog.DefaultWeaponId);
+            // Players from before there were levels start at what their duels would have earned.
+            if (p.Xp < 0) p.Xp = p.Wins * Levels.WinXp + (p.Matches - p.Wins) * Levels.LossXp;
+            AddFreeRifles(p);
             foreach (var h in HeroCatalog.All)
                 if (h.Tier == HeroTier.Starter && !p.UnlockedHeroes.Contains(h.Id)) p.UnlockedHeroes.Add(h.Id);
             if (!p.OwnsWeapon(p.WeaponId)) p.WeaponId = WeaponCatalog.DefaultWeaponId;
@@ -230,6 +303,13 @@ namespace SniperDuel.Meta
             if (p.Day == day && p.Missions.Count == 3) return;
             p.Day = day;
             p.Missions = MissionsFor(day);
+        }
+
+        /// <summary>Rifles without a price belong to everybody who has reached their level.</summary>
+        static void AddFreeRifles(ProfileData p)
+        {
+            foreach (var w in WeaponCatalog.All.Values)
+                if (w.Price == 0 && w.OpenLevel <= p.Level && !p.OwnsWeapon(w.Id)) { p.UnlockedWeapons.Add(w.Id); p.WeaponLevels[w.Id] = 0; }
         }
 
         public static List<MissionState> MissionsFor(int day)
@@ -260,6 +340,7 @@ namespace SniperDuel.Meta
         {
             if (id == null || !WeaponCatalog.All.TryGetValue(id, out var w)) return "Unknown weapon";
             if (p.OwnsWeapon(id)) return "Already owned";
+            if (p.Level < w.OpenLevel) return "Opens at level " + w.OpenLevel;
             string fail = Pay(p, w.Price, false);
             if (fail != null) return fail;
             p.UnlockedWeapons.Add(id);
@@ -395,8 +476,26 @@ namespace SniperDuel.Meta
             return null;
         }
 
+        /// <summary>Opens a full crate; what was in it is left in <see cref="ProfileData.Crate"/>.</summary>
+        public static string OpenCrate(ProfileData p, Func<double> random)
+        {
+            if (p.CrateStars < Crates.Stars) return "Win duels to fill the crate";
+            var c = Crates.Roll(p, random);
+            p.CrateStars -= Crates.Stars;
+            p.CrateMisses = c.Gear != "" ? 0 : p.CrateMisses + 1;
+            if (c.Gear != "") p.UnlockedGear.Add(c.Gear);
+            p.Coins += c.Coins;
+            p.Gems += c.Gems;
+            p.Crate = c;
+            return null;
+        }
+
+        /// <summary>Trophies a loss costs: nothing until the first maps are open, half before the first league, then the full amount.</summary>
+        public static int LossTrophies(int full, int trophies) => trophies < 100 ? 0 : trophies < 200 ? full / 2 : full;
+
         /// <summary>Applies a finished match and returns what was earned.</summary>
-        public static Reward ApplyMatch(ProfileData p, bool won, int baseCoins, int trophies, MatchStats stats)
+        /// <param name="practice">Practice pays its few coins and counts for missions, but no levels, crates or first-win bonus.</param>
+        public static Reward ApplyMatch(ProfileData p, bool won, int baseCoins, int trophies, MatchStats stats, bool practice = false)
         {
             stats ??= new MatchStats();
             p.Matches++;
@@ -409,7 +508,7 @@ namespace SniperDuel.Meta
             p.CoverBroken += stats.CoverBroken;
             double bonus = won ? Math.Min(0.5, 0.1 * (p.WinStreak - 1)) : 0;
             int coins = (int)Math.Floor(baseCoins * (1 + bonus) + 0.5) + stats.Headshots * HeadshotCoins;
-            int delta = Math.Max(-p.Trophies, trophies);
+            int delta = Math.Max(-p.Trophies, won ? trophies : LossTrophies(trophies, p.Trophies));
             p.Trophies += delta;
             int gems = 0;
             foreach (var l in Leagues.All) if (l.Trophies > p.BestTrophies && l.Trophies <= p.Trophies) gems += l.Gems;
@@ -417,7 +516,22 @@ namespace SniperDuel.Meta
             p.Coins += coins;
             p.Gems += gems;
             foreach (var m in p.Missions) m.Progress = Math.Min(m.Target, m.Progress + Metric(m.Metric, won, stats));
-            return new Reward { Coins = coins, Trophies = delta, Gems = gems, Streak = p.WinStreak, Stats = stats };
+            var r = new Reward { Coins = coins, Trophies = delta, Gems = gems, Streak = p.WinStreak, Stats = stats };
+            if (practice) return r;
+
+            if (won && p.FirstWinReady) { r.FirstWin = FirstWinCoins; p.FirstWinDay = p.Day; }
+            r.Stars = Math.Min(Crates.MaxStars - p.CrateStars, won ? Crates.WinStars : Crates.LossStars);
+            p.CrateStars += r.Stars;
+            int before = p.Level;
+            r.Xp = (won ? Levels.WinXp : Levels.LossXp) + Levels.HeadshotXp * stats.Headshots;
+            p.Xp += r.Xp;
+            r.Level = p.Level;
+            r.LevelsUp = r.Level - before;
+            for (int l = before + 1; l <= r.Level; l++) { r.LevelCoins += Levels.Coins(l); r.LevelGems += Levels.Gems(l); }
+            AddFreeRifles(p);
+            p.Coins += r.FirstWin + r.LevelCoins;
+            p.Gems += r.LevelGems;
+            return r;
         }
 
         static int Metric(string metric, bool won, MatchStats s)

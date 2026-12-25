@@ -4,6 +4,7 @@ using SniperDuel.Content;
 using SniperDuel.Meta;
 using SniperDuel.Protocol;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace SniperDuel.UI
@@ -135,7 +136,8 @@ namespace SniperDuel.UI
             hint = UIFactory.Note("Text", hintPanel.transform, "", 30, TextAnchor.MiddleCenter, Color.white).Fit().Inset(30f, 0f, 30f, 0f);
 
             // Shooter: everything sits in an arc around the right thumb. The rest of the screen turns the aim.
-            fire = UIFactory.RoundButton("Fire", root, UIFactory.Danger, "icon_bullet", () => FirePressed?.Invoke(), null).Box(1f, 0f, -176f, 196f, 284f, 284f);
+            fire = UIFactory.RoundButton("Fire", root, UIFactory.Danger, "icon_bullet", null, null).Box(1f, 0f, -176f, 196f, 284f, 284f);
+            fire.gameObject.AddComponent<Trigger>().Hud = this;
             fire.transform.GetChild(0).At(0.27f, 0.4f, 0.73f, 0.86f);
             UIFactory.Text("Label", fire.transform, "FIRE", 56).At(0f, 0.17f, 1f, 0.42f);
             zoom = UIFactory.RoundButton("Zoom", root, UIFactory.Sky, "icon_zoom", () => ZoomPressed?.Invoke()).Box(1f, 0f, -408f, 132f, 158f, 158f);
@@ -170,6 +172,30 @@ namespace SniperDuel.UI
             UIFactory.Button("Go", box.transform, "LEAVE", UIFactory.Danger, () => { leaveAsk.SetActive(false); LeavePressed?.Invoke(); }, 46).Bottom(40f, 136f, 40f, 8f, 0f, 0.4f);
             UIFactory.Button("Stay", box.transform, "KEEP PLAYING", UIFactory.Accent, () => leaveAsk.SetActive(false), 46).Bottom(40f, 136f, 8f, 40f, 0.4f, 1f);
             leaveAsk.SetActive(false);
+        }
+
+        /// <summary>The shot leaves when the thumb goes down, not when it comes up; kept down, the same thumb goes on aiming.</summary>
+        sealed class Trigger : MonoBehaviour, IInitializePotentialDragHandler, IPointerDownHandler, IDragHandler
+        {
+            public HudScreen Hud;
+            Vector2 from;
+            bool aiming;
+
+            public void OnInitializePotentialDrag(PointerEventData e) => e.useDragThreshold = false;
+
+            public void OnPointerDown(PointerEventData e)
+            {
+                from = e.position;
+                aiming = false;
+                if (Hud.fire.interactable) Hud.FirePressed?.Invoke();
+            }
+
+            public void OnDrag(PointerEventData e)
+            {
+                // A press always wobbles a little; that must not throw off the next shot.
+                if (!aiming) aiming = (e.position - from).magnitude > Screen.height * 0.02f;
+                else Hud.Drag.Add(e.delta);
+            }
         }
 
         void BuildScope(Transform canvas)

@@ -178,6 +178,7 @@ namespace SniperDuel.Match
             bool first = Last == null;
             bool wasSudden = Last != null && Last.SuddenDeath;
             Last = s;
+            localTimer = s.Timer;
             // While smoke covers the enemy, their position in this message is only the last one seen.
             bool enemyMasked = IsShooter && s.SmokeLeft > 0f;
             foreach (var p in s.Players)
@@ -199,10 +200,9 @@ namespace SniperDuel.Match
                     avatar.SetTarget(p.X, p.Z);
                     avatar.SetStance(p.Stance);
                 }
-                avatar.SetFiringStep(p.UserId == s.ActiveShooterId && (s.State == MatchStates.AimingShootingPhase || s.State == MatchStates.ResolveShot));
+                avatar.SetFiringStep(OnFiringStep(p.UserId));
             }
             arena.SyncBarrels(s.Barrels);
-            localTimer = s.Timer;
             RefreshHp();
             smoke.Set(s.DefenderId != null ? s.Players.Find(p => p.UserId == s.DefenderId)?.Side ?? 0 : 0, s.SmokeLeft);
             if (first && s.Players.Count > 1) Ready?.Invoke(s);
@@ -218,6 +218,16 @@ namespace SniperDuel.Match
         }
 
         bool suddenAnnounce;
+
+        // Long enough to run around the cover and shoulder the rifle before the clock of the turn starts.
+        const float StepOut = 2.2f;
+
+        /// <summary>The shooter steps out while the last seconds of hiding run down, so their turn starts with the rifle up.</summary>
+        bool OnFiringStep(string userId) => userId == Last.ActiveShooterId &&
+            (State == MatchStates.AimingShootingPhase || State == MatchStates.ResolveShot || State == MatchStates.HidingPhase && localTimer < StepOut);
+
+        /// <summary>The first two duels say what to do, later ones only remind.</summary>
+        string Hint(string first, string later) => hud.Profile != null && hud.Profile.Matches < 2 ? first : later;
 
         void OnPhaseEnter(string previous)
         {
@@ -246,12 +256,12 @@ namespace SniperDuel.Match
                     if (IsDefender)
                     {
                         hud.ShowBanner(suddenAnnounce ? "SUDDEN DEATH: HIDE!" : "TAKE COVER!", suddenAnnounce ? 2.6f : 1.6f, suddenAnnounce ? UIFactory.Danger : UIFactory.Sky);
-                        hud.SetHint("No cover stops a bullet. Three hits and it is gone.");
+                        hud.SetHint(Hint("Move behind something, then crouch or lie down.", "No cover stops a bullet. Three hits and it is gone."));
                     }
                     else
                     {
                         hud.ShowBanner(suddenAnnounce ? "SUDDEN DEATH: 1.5X DAMAGE" : "YOUR RIVAL IS HIDING", suddenAnnounce ? 2.6f : 1.6f, suddenAnnounce ? UIFactory.Danger : UIFactory.Accent);
-                        hud.SetHint("Get ready to shoot");
+                        hud.SetHint(Hint("Look at their cover. Where would you hide?", "Get ready to shoot"));
                         if (cfg.BlindHiding && enemy != null)
                         {
                             enemy.SetVisible(false);
@@ -264,9 +274,9 @@ namespace SniperDuel.Match
                     if (IsShooter && previous != MatchStates.ResolveShot)
                     {
                         hud.ShowBanner("TAKE THE SHOT");
-                        hud.SetHint(Last.SmokeLeft > 0f ? "Smoke! You only know where they were." : "Shoot through their cover. One hit ends your turn.");
+                        hud.SetHint(Last.SmokeLeft > 0f ? "Smoke! You only know where they were." : Hint("Drag to aim, press FIRE. Bullets go through cover!", "Shoot through their cover. One hit ends your turn."));
                     }
-                    else if (IsDefender) hud.SetHint("Watch the laser and keep moving.");
+                    else if (IsDefender) hud.SetHint(Hint("The red laser is their aim. Keep away from it!", "Watch the laser and keep moving."));
                     // The scope opens on the middle of their side. Finding the enemy is the shooter's job.
                     if (IsShooter && mine != null && previous != MatchStates.ResolveShot) AimAt(mine.Facing * 13f + Vector3.up * 1.1f);
                     break;
@@ -297,8 +307,7 @@ namespace SniperDuel.Match
             var dir = WallChunk.ToVector(m.Dir);
             avatars.TryGetValue(m.UserId, out var a);
             lastAimDir = dir;
-            enemyLaser.Show(m.UserId, WallChunk.ToVector(m.Origin), dir, true, true, a != null ? a.MuzzlePosition : (Vector3?)null);
-            if (a != null) a.AimWeapon(dir);
+            enemyLaser.Show(m.UserId, WallChunk.ToVector(m.Origin), dir, true, true, a);
         }
 
         void OnShotResult(ShotResultMsg r)
@@ -342,12 +351,12 @@ namespace SniperDuel.Match
         {
             if (r.ShooterId != me && shooter != null)
             {
-                // Bullet, tracer and laser are one line: from the eye behind the scope, seen from the muzzle on.
+                // Bullet, tracer and laser are one line: out of the barrel, to where the trace from the scope ended.
                 Vector3 eye = r.Origin != null ? WallChunk.ToVector(r.Origin) : shooter.EyePosition;
                 Vector3 flight = r.WorldHit != null ? (WallChunk.ToVector(r.WorldHit) - eye).normalized : lastAimDir != Vector3.zero ? lastAimDir : shooter.Facing;
                 Vector3 to = r.WorldHit != null ? WallChunk.ToVector(r.WorldHit) : eye + flight * ShotCaster.MaxRange;
-                Vector3 from = eye + flight * Mathf.Max(0f, Vector3.Dot(shooter.MuzzlePosition - eye, flight));
-                enemyLaser.Show(r.ShooterId, eye, flight, false, true, shooter.MuzzlePosition);
+                Vector3 from = shooter.MuzzlePosition;
+                enemyLaser.Show(r.ShooterId, eye, flight, false, true, shooter);
                 enemyLaser.HideAfter(0.45f);
                 Fx.Instance?.Tracer(from, to, shooter.Weapon.tracerColor);
                 Fx.Instance?.Muzzle(from, (to - from).normalized);
@@ -665,6 +674,11 @@ namespace SniperDuel.Match
             hud.SetSmoke(Last.SmokeLeft, cfg.SmokeSeconds);
             if (State != MatchStates.ResolveShot && State != MatchStates.MatchEnd) localTimer = Mathf.Max(0f, localTimer - dt);
             hud.SetTimer(localTimer, Last.Round, Last.SuddenDeath);
+            if (State == MatchStates.HidingPhase && Last.ActiveShooterId != null && avatars.TryGetValue(Last.ActiveShooterId, out var stepping) && !stepping.AtFiringStep && OnFiringStep(Last.ActiveShooterId))
+            {
+                stepping.SetFiringStep(true);
+                stepping.AimWeapon(stepping.Facing);
+            }
 
             Vector2 drag = hud.Drag.Consume();
             var kb = Keyboard.current;
@@ -752,9 +766,10 @@ namespace SniperDuel.Match
         {
             if (canAim)
             {
-                float degPerPixel = cam.Camera.fieldOfView / Mathf.Max(1f, Screen.height) * GameSettings.AimSpeed;
-                yaw += drag.x * degPerPixel;
-                pitch += drag.y * degPerPixel;
+                Vector2 turn = AimFeel.Turn(drag, cam.Camera.fieldOfView, Screen.height, Time.unscaledDeltaTime);
+                if (turn != Vector2.zero && Last.SmokeLeft <= 0f) turn *= AimFeel.Hold(FiringEye(mine), AimRotation(mine) * Vector3.forward, EnemyAvatar);
+                yaw += turn.x;
+                pitch += turn.y;
                 if (kb != null)
                 {
                     float rate = cam.Camera.fieldOfView * 0.6f * dt;
@@ -790,8 +805,9 @@ namespace SniperDuel.Match
             }
         }
 
+        /// <summary>Where the scope is. Fixed for the whole turn: the hero may still be on the way there, the aim may not.</summary>
         Vector3 FiringEye(CharacterAvatar a) =>
-            new Vector3(a.transform.position.x, a.Definition.eyeHeight, a.Side == 0 ? -cfg.FiringZ : cfg.FiringZ);
+            new Vector3(MyState?.X ?? a.transform.position.x, a.Definition.eyeHeight, a.Side == 0 ? -cfg.FiringZ : cfg.FiringZ);
 
         Quaternion AimRotation(CharacterAvatar a) => Quaternion.LookRotation(a.Facing) * Quaternion.Euler(-pitch, yaw, 0f);
 

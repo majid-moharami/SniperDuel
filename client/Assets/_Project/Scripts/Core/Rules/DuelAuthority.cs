@@ -82,6 +82,9 @@ namespace SniperDuel.Rules
 
         int Scaled(double damage) => (int)Math.Floor(damage * (SuddenDeath ? cfg.SuddenDeathMultiplier : 1f) + 0.5); // Math.round semantics
 
+        /// <summary>Who shoots first; null = drawn. Used for a player's very first duel, offline only.</summary>
+        public string FirstShooter;
+
         public DuelAuthority(DuelConfig config, IOutbox outbox, int seed, string arena = ArenaLayouts.DefaultArenaId)
         {
             cfg = config ?? DuelConfig.Default;
@@ -153,6 +156,7 @@ namespace SniperDuel.Rules
                     {
                         // Random first shooter; the other player hides first.
                         int first = rng.Next(2);
+                        if (FirstShooter != null) first = players.FindIndex(x => x.State.UserId == FirstShooter);
                         ShooterId = players[first].State.UserId;
                         DefenderId = players[1 - first].State.UserId;
                         Round = 1;

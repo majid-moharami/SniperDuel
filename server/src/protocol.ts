@@ -213,5 +213,12 @@ interface Reward {
     gems: number;
     trophies: number;
     streak: number;
+    firstWin: number;             // extra coins for the first win of the day, on top of coins
+    xp: number;
+    level: number;                // after the duel
+    levelsUp: number;
+    levelCoins: number;           // on top of coins and gems
+    levelGems: number;
+    stars: number;                // towards the supply crate
     stats: MatchStats;
 }

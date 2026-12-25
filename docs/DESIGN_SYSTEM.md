@@ -48,7 +48,7 @@ Pages slide in from the side they lie on (`PageMotion`), and the marker of `Tabs
 |---|---|
 | Right: stick. Dragging anywhere on free screen moves too | Anywhere: drag to aim |
 | Left edge: STAND, CROUCH, PRONE | Right: FIRE, the largest button |
-| Beside them: medkit, smoke | Around it: ZOOM, grenade |
+| Beside them: medkit, smoke | Around it: ZOOM, grenade. FIRE shoots when the thumb goes down; the same thumb can go on aiming |
 | | Left: bullets left this turn |
 
 Health, clock, round and one hint line stay at the top.

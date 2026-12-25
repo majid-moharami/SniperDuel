@@ -56,7 +56,9 @@ The art pack has one rifle model, one outfit per hero and no environments. The r
 
 - **Planar reflections** (`PlanarReflection`, `Planar.hlsl`): the scene is drawn a second time from below the floor at reduced size, without small things, and read by the floor (`Ground.shader`) and water (`Water.shader`). Puddles and polished floors mirror the duel. Only the plane nearest the camera is drawn.
 - **Surfaces:** `Kit.shader` paints code-built models: colour, metal, gloss and one of 16 detail layers per vertex. `Ground`, `Water`, `Lava`, `Sky`, `Skyline` and `Puff` (soft particles) do the rest.
-- **Quality** (`GraphicsQuality`): Settings has Auto, High and Low. Auto starts high and steps down when duels do not run smoothly: smaller mirrors first, then no mirrors and no bloom.
+- **Quality** (`GraphicsQuality`): Settings has Auto, High and Low. Auto starts by the phone's memory and steps down when duels do not run smoothly. The three steps change the resolution of the 3D picture (never of the UI), edge smoothing, shadows, model detail, mirrors and bloom. No phone draws more than 1080 points across. The settings asset is copied first, so playing in the editor never changes it.
+- **Build size** (`SizeReport`): every build writes what it is made of to `client/Logs/size_*.txt` (a clean build lists every asset, `SizeReport.Study`). `BreaklineImport` keeps only the five face shapes the game uses, and halves the mask textures.
+- **Numbers** (`Analytics`): each duel leaves a line in `events.jsonl` in the app's own folder: result, map, length, rival skill, frame rate. Nothing is sent anywhere.
 
 ## Aiming
 
