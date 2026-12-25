@@ -90,6 +90,17 @@ namespace SniperDuel.App
             Changed?.Invoke();
         }
 
+        /// <summary>For SpeedTest: keeps everything as it is, at full sharpness, and gives access to it.</summary>
+        internal static UniversalRenderPipelineAsset Hold()
+        {
+            hold = true;
+            sharp = 1f; // not saved
+            Pipeline();
+            return pipeline;
+        }
+        static bool hold;
+        internal static Bloom Glow => instance.bloom;
+
         static UniversalRenderPipelineAsset pipeline, before;
         static float lod;
 
@@ -216,7 +227,7 @@ namespace SniperDuel.App
                 gpuAll += timing[0].gpuFrameTime;
                 timedAll++;
             }
-            if (Time.timeScale < 0.9f || Time.unscaledDeltaTime > 0.25f) return;
+            if (hold || Time.timeScale < 0.9f || Time.unscaledDeltaTime > 0.25f) return;
             spent += Time.unscaledDeltaTime;
             if (++frames < 75) return;
             Judge(spent / frames * 1000f, timed > 0 ? cpu / timed : 0, timed > 0 ? gpu / timed : 0);

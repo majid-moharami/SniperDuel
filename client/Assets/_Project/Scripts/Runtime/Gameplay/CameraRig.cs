@@ -15,6 +15,10 @@ namespace SniperDuel.Gameplay
         public View CurrentView { get; private set; } = View.Overview;
         public float TargetFov { get; set; } = 55f;
 
+        /// <summary>Degrees from the top to the bottom of the screen, also while only the round part of the scope is drawn.</summary>
+        public float Fov { get; private set; } = 55f;
+        float scopeShare = 1f;
+
         Vector3 desiredPos;
         Quaternion desiredRot;
 
@@ -87,8 +91,10 @@ namespace SniperDuel.Gameplay
             TargetFov = 45f;
         }
 
-        public void FrameScope(Vector3 eye, Quaternion aim, float fov)
+        /// <param name="share">Height of the scope picture as a part of the screen. The black around it is not drawn at all.</param>
+        public void FrameScope(Vector3 eye, Quaternion aim, float fov, float share)
         {
+            scopeShare = share;
             // In the scope the camera IS the aim. It cuts there: any travel would look like the aim drifting by itself.
             bool entering = CurrentView != View.Scope;
             CurrentView = View.Scope;
@@ -128,12 +134,13 @@ namespace SniperDuel.Gameplay
                 float t = 1f - Mathf.Exp(-6f * dt);
                 transform.SetPositionAndRotation(Vector3.Lerp(transform.position, desiredPos, t), Quaternion.Slerp(transform.rotation, desiredRot, t));
             }
-            Camera.fieldOfView = Mathf.Lerp(Camera.fieldOfView, TargetFov, 1f - Mathf.Exp(-12f * dt));
+            Fov = Mathf.Lerp(Fov, TargetFov, 1f - Mathf.Exp(-12f * dt));
+            Crop();
 
             float trauma = CameraShake.Trauma;
             if (trauma > 0f)
             {
-                float s = trauma * trauma * (CurrentView == View.Scope ? Camera.fieldOfView / 90f : 1f); // same on screen at any zoom
+                float s = trauma * trauma * (CurrentView == View.Scope ? Fov / 90f : 1f); // same on screen at any zoom
                 transform.position += Random.insideUnitSphere * 0.15f * s;
                 transform.rotation *= Quaternion.Euler(Random.Range(-2f, 2f) * s, Random.Range(-2f, 2f) * s, 0f);
             }
@@ -142,7 +149,17 @@ namespace SniperDuel.Gameplay
         public void SnapNow()
         {
             transform.SetPositionAndRotation(desiredPos, desiredRot);
-            Camera.fieldOfView = TargetFov;
+            Fov = TargetFov;
+            Crop();
+        }
+
+        void Crop()
+        {
+            int all = Mathf.Max(1, Screen.height), off = CurrentView == View.Scope ? Mathf.Max(0, Mathf.FloorToInt(all * (1f - scopeShare) * 0.5f)) : 0;
+            float h = (all - 2 * off) / (float)all; // whole pixels, the same above and below: the cross must stay on the target
+            var rect = new Rect(0f, off / (float)all, 1f, h);
+            if (Camera.rect != rect) Camera.rect = rect;
+            Camera.fieldOfView = 2f * Mathf.Rad2Deg * Mathf.Atan(Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad) * h);
         }
     }
 }

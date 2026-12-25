@@ -198,6 +198,16 @@ namespace SniperDuel.UI
             }
         }
 
+        /// <summary>Height of the round scope picture as a part of the screen.</summary>
+        public float ScopeShare
+        {
+            get
+            {
+                var r = (RectTransform)scope.transform;
+                return Mathf.Clamp(r.rect.height * r.lossyScale.y / Mathf.Max(1, Screen.height), 0.1f, 1f);
+            }
+        }
+
         void BuildScope(Transform canvas)
         {
             var img = UIFactory.Image("Scope", canvas, Color.black);

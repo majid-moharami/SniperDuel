@@ -766,13 +766,13 @@ namespace SniperDuel.Match
         {
             if (canAim)
             {
-                Vector2 turn = AimFeel.Turn(drag, cam.Camera.fieldOfView, Screen.height, Time.unscaledDeltaTime);
+                Vector2 turn = AimFeel.Turn(drag, cam.Fov, Screen.height, Time.unscaledDeltaTime);
                 if (turn != Vector2.zero && Last.SmokeLeft <= 0f) turn *= AimFeel.Hold(FiringEye(mine), AimRotation(mine) * Vector3.forward, EnemyAvatar);
                 yaw += turn.x;
                 pitch += turn.y;
                 if (kb != null)
                 {
-                    float rate = cam.Camera.fieldOfView * 0.6f * dt;
+                    float rate = cam.Fov * 0.6f * dt;
                     if (kb.leftArrowKey.isPressed || kb.aKey.isPressed) yaw -= rate;
                     if (kb.rightArrowKey.isPressed || kb.dKey.isPressed) yaw += rate;
                     if (kb.upArrowKey.isPressed || kb.wKey.isPressed) pitch += rate;
@@ -791,9 +791,9 @@ namespace SniperDuel.Match
             Vector3 dir = aim * Vector3.forward;
             // Recoil only moves the picture; the shot already left.
             recoil = Mathf.MoveTowards(recoil, 0f, dt * 2.6f);
-            Quaternion seen = aim * Quaternion.Euler(-recoil * recoil * 0.09f * cam.Camera.fieldOfView, 0f, 0f);
+            Quaternion seen = aim * Quaternion.Euler(-recoil * recoil * 0.09f * cam.Fov, 0f, 0f);
             float fov = zoomed ? WeaponCatalog.Get(MyState?.WeaponId).ScopeFov : UnzoomedFov;
-            cam.FrameScope(eye, seen, fov);
+            cam.FrameScope(eye, seen, fov, hud.ScopeShare);
             mine.AimWeapon(dir);
             myLaser.Show(me, eye, dir, false, beam: false);
 
